@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png">
   <link rel="apple-touch-icon" href="./assets/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=13.3.0">
+  <link rel="stylesheet" href="./styles.css?v=13.3.2">
   <title>Crypto Portfolio — Cloud</title>
 </head>
 <body>
@@ -18,7 +18,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="mark">C<span>↗</span></div>
-        <div><strong>CRYPTO <span>PORTFOLIO</span></strong><small>RESEARCH ADVISOR · V13.3.0</small></div>
+        <div><strong>CRYPTO <span>PORTFOLIO</span></strong><small>RESEARCH ADVISOR · V13.3.2</small></div>
       </div>
       <div class="top-actions"><span class="top-status" id="status"><i></i> Αποσυνδεδεμένο</span><button id="refresh" class="icon-btn" type="button" aria-label="Ανανέωση τιμών" title="Ανανέωση τιμών"><span aria-hidden="true">↻</span></button><button id="lock" class="icon-btn" type="button" title="Έξοδος" aria-label="Έξοδος"><span aria-hidden="true">⏻</span></button></div>
     </header>
@@ -94,7 +94,7 @@
       <section class="panel advisor-panel" id="offline-advisor">
         <div class="section-head"><div><p class="eyebrow">RESEARCH  /  RISK & OPPORTUNITY</p><h2>AI Advisor · Ανάλυση αγοράς</h2>
           <p class="section-subtitle">Γραπτή συνομιλία, ανάλυση κινδύνου και υποθετικά σενάρια</p></div></div>
-        <div class="advisor-research-settings"><label>Groq API key (μόνο για την τρέχουσα συνεδρία)<input type="password" id="groq-key" autocomplete="off" placeholder="Προαιρετικό API key"></label><label><input type="checkbox" id="advisor-share"> Επιτρέπω αποστολή στιγμιότυπου θέσεων στο Groq</label><details class="chat-memory"><summary>Κρυπτογραφημένη μνήμη συνομιλίας στη συσκευή</summary><label>Κωδικός μνήμης (8+ χαρακτήρες)<input id="history-password" type="password" autocomplete="off"></label><button id="history-enable" type="button">Ενεργοποίηση / Ξεκλείδωμα</button><button id="history-forget" type="button">Διαγραφή μνήμης</button><p id="history-status" role="status">Η μνήμη δεν αποστέλλεται στο GitHub.</p></details><p id="advisor-voice-status" role="status">Χωρίς κλειδί: ανάλυση πραγματικών δεδομένων CoinGecko. Με κλειδί: ελεύθερη συνομιλία και διαθέσιμη διαδικτυακή αναζήτηση.</p></div>
+        <div class="advisor-research-settings"><label>Groq API key (μόνο για την τρέχουσα συνεδρία)<input type="password" id="groq-key" autocomplete="off" placeholder="Προαιρετικό API key"></label><label><input type="checkbox" id="advisor-share"> Επιτρέπω αποστολή στιγμιότυπου θέσεων στο Groq</label><details class="chat-memory"><summary>Κρυπτογραφημένη μνήμη συνομιλίας στη συσκευή</summary><label>Κωδικός μνήμης (8+ χαρακτήρες)<input id="history-password" type="password" autocomplete="off"></label><button id="history-enable" type="button">Ενεργοποίηση / Ξεκλείδωμα</button><button id="history-forget" type="button">Διαγραφή μνήμης</button><p id="history-status" role="status">Η μνήμη δεν αποστέλλεται στο GitHub.</p></details><p id="advisor-voice-status" role="status">Χωρίς κλειδί: τοπική προβολή θέσεων. Με δωρεάν Groq key: συνομιλία. Ενεργοποίησε την άδεια για εξατομικευμένες απαντήσεις.</p></div>
         <div class="advisor-form">
           <label>Ενέργεια<select id="advisor-action"><option value="swap">Ανταλλαγή</option><option value="buy">Αγορά</option><option value="hold">Διακράτηση</option></select></label>
           <label>Από<select id="advisor-source"></select></label>
@@ -144,7 +144,7 @@
       <div class="login-art"><div class="art-grid"></div><div class="art-words"><p>ALWAYS CONNECTED</p><h2>YOUR ASSETS.<br><span>YOUR CONTROL.</span></h2><small>LIVE CLOUD SNAPSHOT · 24/7 ACCESS</small></div></div>
     </section>
   </div>
-  <script src="./advisor_intelligence.js?v=13.3.0" defer></script>
-  <script src="./app.js?v=13.3.0" defer></script>
+  <script src="./advisor_intelligence.js?v=13.3.2" defer></script>
+  <script src="./app.js?v=13.3.2" defer></script>
 </body>
 </html>
