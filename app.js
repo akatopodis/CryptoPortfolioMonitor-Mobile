@@ -3,14 +3,14 @@ const REPOSITORY = 'akatopodis/CryptoPortfolioMonitor';
 const SNAPSHOT_URL = `https://api.github.com/repos/${REPOSITORY}/contents/cloud/snapshot.json`;
 const VERIFY_URL = `https://api.github.com/repos/${REPOSITORY}/contents/portfolio.json`;
 // Authoritative private holdings/cost revision. The older snapshot supplies prices and history only.
-const HOLDINGS_INTERVAL_MS=60000;
+const HOLDINGS_INTERVAL_MS=30000;
 
 // This file is PRIVATE. Never put positions or prices paid into the public PWA repository.
 const BASIS_URL = `https://api.github.com/repos/${REPOSITORY}/contents/cloud/cost_basis.json`;
 const SESSION_KEY='cpm_pwa_session_token_v1';
 const VAULT_KEY='cpm_pwa_encrypted_token_v1';
 const MARKET_API='https://api.coingecko.com/api/v3/simple/price';
-const MARKET_INTERVAL_MS=60000; // Browser may throttle or suspend timers in background.
+const MARKET_INTERVAL_MS=30000; // Browser may throttle or suspend timers in background.
 const MARKET_MAX_AGE_SECONDS=1200;
 const dom = Object.fromEntries([
  'dashboard','login-screen','status','refresh','lock','last-updated','total','total-change','daily-change',
@@ -28,7 +28,7 @@ const state = {token:'', snapshot:null, cloudSnapshot:null, marketAt:0, marketCo
 const chartPinch = {active:false, distance:0, zoomAtStart:1};
 const fmtNum=(v,max=2)=>new Intl.NumberFormat('el-GR',{maximumFractionDigits:max,minimumFractionDigits:max}).format(Number(v));
 function money(value){if(value==null||!Number.isFinite(+value))return '—';const n=+value;return (state.currency==='USD'?'$':'€')+fmtNum(n,2);}
-function priceFmt(value){if(value==null||!Number.isFinite(+value))return '—';const n=+value;const decimals=n<.0001?8:n<.01?6:n<1?5:2;return (state.currency==='USD'?'$':'€')+new Intl.NumberFormat('el-GR',{maximumFractionDigits:decimals}).format(n);}
+function priceFmt(value,currency=state.currency){if(value==null||!Number.isFinite(+value))return '—';const n=+value;const decimals=n<.0001?8:n<.01?6:n<1?5:2;return (currency==='USD'?'$':'€')+new Intl.NumberFormat('el-GR',{maximumFractionDigits:decimals}).format(n);}
 function percent(v){if(v==null||!Number.isFinite(+v))return '—';return (+v>=0?'+':'')+fmtNum(v,2)+'%';}
 function signedMoney(v,currency='USD'){
   if(v==null||!Number.isFinite(v))return '—';
@@ -105,7 +105,7 @@ function validatePrivatePortfolio(data){
     if(!item||typeof item.symbol!=='string'||!/^[A-Z0-9]{2,16}$/.test(item.symbol)||
        typeof item.coingecko_id!=='string'||!/^[a-z0-9-]{2,100}$/.test(item.coingecko_id)||
        typeof item.amount!=='number'||!Number.isFinite(item.amount)||item.amount<0||seen.has(item.symbol))throw Error('Invalid private holdings');
-    seen.add(item.symbol);coins.push({symbol:item.symbol,id:item.coingecko_id,amount:item.amount});
+    seen.add(item.symbol);coins.push({symbol:item.symbol,id:canonicalId(item.symbol,item.coingecko_id),amount:item.amount});
   }
   let basis=null;
   if(Object.prototype.hasOwnProperty.call(data,'cost_basis_usd')){
@@ -215,7 +215,7 @@ async function refreshMarketPrices(){
     marketStatus();
   }finally{clearTimeout(timeout);state.marketBusy=false;}
 }
-function bytesB64(bytes){return btoa(String.fromCharCode(...bytes));}
+function bytesB64(bytes){let out="";for(let i=0;i<bytes.length;i+=32768)out+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(out);}
 function b64Bytes(str){return Uint8Array.from(atob(str),c=>c.charCodeAt(0));}
 async function deriveKey(password,salt,usage){
   const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);
@@ -376,26 +376,26 @@ function getSortedCoins(){
 function renderCoins(){
   const coins=getSortedCoins();const desktop=document.createDocumentFragment();const mobile=document.createDocumentFragment();
   coins.forEach(c=>{
-    const amount=fmtNum(c.amount,c.amount<1?6:4);const value=money(c[state.currency==='USD'?'value_usd':'value_eur']);const price=priceFmt(c[state.currency==='USD'?'price_usd':'price_eur']);
+    const amount=fmtNum(c.amount,c.amount<1?6:4);const value=money(c[state.currency==='USD'?'value_usd':'value_eur']);const price=priceFmt(c.price_usd,'USD')+' / '+priceFmt(c.price_eur,'EUR');
     const day=percent(c.day_pct);const dir=direction(c.day_pct);
     const row=div('coin-row');
     const sym=div('',c.symbol);sym.className='ticker';sym.append(div('coin-sub',c.id));
     row.append(sym,div('',amount),div('',price),div('coin-value',value));
     const dayCell=div();dayCell.append(div('day '+dir,day));row.append(dayCell);
     const allo=div('allocation');const bar=div('allocation-bar');const fill=document.createElement('i');fill.style.width=Math.max(0,Math.min(100,c.weight_pct))+'%';bar.append(fill);
-    allo.append(bar,div('allocation-label',fmtNum(c.weight_pct,1)+'%'));row.append(allo);desktop.append(row);
+    allo.append(bar,div('allocation-label',fmtNum(c.weight_pct,1)+'%'));row.append(allo);desktop.append(row);row.addEventListener('click',()=>populatePosition(c.symbol));
     const card=div('mobile-coin');card.setAttribute('role','button');card.tabIndex=0;
     card.setAttribute('aria-label','Ανάλυση '+c.symbol);
-    const showCoin=()=>{dom['analysis-select'].value=c.symbol;renderInsights();document.getElementById('asset-intelligence').scrollIntoView({behavior:'smooth',block:'start'});};
+    const showCoin=()=>{populatePosition(c.symbol);dom['analysis-select'].value=c.symbol;renderInsights();document.getElementById('asset-intelligence').scrollIntoView({behavior:'smooth',block:'start'});};
     card.addEventListener('click',showCoin);
     card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showCoin();}});
     const head=div('mobile-top');const left=div();left.append(div('ticker',c.symbol),div('mobile-amount',amount+' '+c.symbol));
     const right=div();right.style.textAlign='right';right.append(div('coin-value',value),div('coin-sub',fmtNum(c.weight_pct,1)+'% κατανομή'));
     head.append(left,right);
-    const bottom=div('mobile-bottom');bottom.append(div('mobile-price','Τιμή: '+price),div('day '+dir,day));card.append(head,bottom);
+    const bottom=div('mobile-bottom');bottom.append(div('mobile-price','Τιμή μονάδας: '+price),div('day '+dir,day));card.append(head,bottom);
     const cost=coinCostResult(c);
     const finance=div('mobile-finance');
-    finance.append(div('mobile-finance-label','ΑΠΟΤΕΛΕΣΜΑ ΑΠΟ ΤΙΜΗ ΑΓΟΡΑΣ'),
+    finance.append(div('mobile-finance-label','ΜΕΤΑΒΟΛΗ ΑΠΟ ΤΙΜΗ ΑΓΟΡΑΣ'),
       div('mobile-finance-value '+(cost?direction(cost.usd):'flat'),
         cost?signedMoney(cost.usd,'USD')+'  /  '+signedMoney(cost.eur,'EUR'):'— · Χωρίς τιμή αγοράς'));
     card.append(finance);mobile.append(card);
@@ -575,7 +575,7 @@ function advisorRenderContext(){
 }
 function advisorWrite(lines){
   advisorDom['advisor-result'].textContent=lines.join('\n');
-  if(document.getElementById('advisor-auto-voice')?.checked)advisorVoiceSpeak();
+
 }
 // An advanced explanation layer keeps all calculations local and read-only.
 // Previous basic forms remain available, but their results now use the same
@@ -621,12 +621,14 @@ function advisorShowAnswer(answer, question=''){
     card.append(heading,detail,note);cards.append(card);
   }}
 }
-function advisorClearConversation(){
+function advisorClearConversation(purge=true){
   advisorChatTurn++;
+  advisorHistory=[];
+  if(purge)forgetHistory();
   advisorPreviousQuestion='';advisorLastSpoken='';
-  window.CPMMobileLLM?.cancelPending?.();
-  if('speechSynthesis' in window)window.speechSynthesis.cancel();
-  if(advisorActiveRecognition){try{advisorActiveRecognition.abort();}catch(_){}advisorActiveRecognition=null;}
+
+
+
   const chat=document.getElementById('advisor-conversation');
   if(chat){chat.replaceChildren();const empty=document.createElement('p');
     empty.className='advisor-empty';empty.textContent='Νέα συνομιλία. Τι θα ήθελες να συζητήσουμε;';chat.append(empty);}
@@ -635,12 +637,12 @@ function advisorClearConversation(){
   const cards=document.getElementById('advisor-strategy-cards');if(cards)cards.replaceChildren();
   const local=document.getElementById('local-llm-output');if(local){local.hidden=true;local.textContent='';}
   if(advisorQuestion)advisorQuestion.value='';
-  if(advisorVoiceListen)advisorVoiceListen.disabled=false;
+
   if(advisorVoiceStatus)advisorVoiceStatus.textContent='Νέα συνομιλία · χωρίς αλλαγές στο χαρτοφυλάκιο.';
 }
 function advisorBeforeQuestion(){
   advisorChatTurn++;advisorLastSpoken='';
-  window.CPMMobileLLM?.cancelPending?.();
+
   const local=document.getElementById('local-llm-output');if(local){local.hidden=true;local.textContent='';}
   const report=document.getElementById('advisor-report-container');if(report){report.hidden=true;report.open=false;}
   const cards=document.getElementById('advisor-strategy-cards');if(cards)cards.replaceChildren();
@@ -693,112 +695,29 @@ advisorDom['advisor-simulate']=document.getElementById('advisor-simulate');
 advisorDom['advisor-analyze'].addEventListener('click',advisorAnalyze);
 advisorDom['advisor-simulate'].addEventListener('click',advisorSimulate);
 
-// Voice companion uses device TTS and optional Web Speech Recognition. No AI API key.
-// Note: browser speech recognition MAY transmit audio to the browser provider.
 const advisorVoiceStatus=document.getElementById('advisor-voice-status');
-const advisorVoiceListen=document.getElementById('advisor-listen');
-const advisorVoiceSpeakButton=document.getElementById('advisor-speak');
-const advisorVoiceStop=document.getElementById('advisor-stop');
 const advisorQuestion=document.getElementById('advisor-question');
-const advisorRecognizer=window.SpeechRecognition||window.webkitSpeechRecognition;
-let advisorActiveRecognition=null;
-let advisorSpeaking=false;
-const advisorVoiceLang=document.getElementById('advisor-voice-lang');
-function advisorSpeechSummary(){
- if(window.CPMMobileLLM?.spoken)return window.CPMMobileLLM.spoken;
- if(advisorLastSpoken)return advisorLastSpoken;
- const txt=(advisorDom['advisor-result'].textContent||'').trim();
- if(!txt)return 'Δεν υπάρχουν ακόμη αποτελέσματα. Πάτησε Ανάλυση πρώτα.';
- // Pick 2-3 meaningful sentences; do not read tables, raw USD numbers, times or IDs.
- const plain=txt.split(/\n+/).map(x=>x.trim()).filter(x=>x.length>35&&!/^(HHI|Top 3|[\d\W]+$|Συνολική αξία|Υποθετικό stress)/i.test(x));
- const statements=plain.flatMap(x=>x.split(/(?<=[.!;;])\s+/)).filter(x=>x.length>26&&!/^\d/.test(x));
- return (statements.slice(0,3).join(' ')||txt.slice(0,220)).replace(/\$[\d,\.]+/g,'').replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g,'').replace(/\s{2,}/g,' ').slice(0,460);
+let advisorHistory=[];
+const MARKET_IDS={BTC:'bitcoin',ETH:'ethereum',SOL:'solana',POL:'polygon-ecosystem-token',MATIC:'polygon-ecosystem-token',LTC:'litecoin',TAO:'bittensor',SUI:'sui',LINK:'chainlink',NEAR:'near',HYPE:'hyperliquid',SEI:'sei-network',HBAR:'hedera-hashgraph',AVAX:'avalanche-2',ONDO:'ondo-finance',KAS:'kaspa',XRP:'ripple',ADA:'cardano',DOGE:'dogecoin',BNB:'binancecoin'};
+function canonicalId(symbol,id){return symbol==='POL'&&id==='pol'?'polygon-ecosystem-token':symbol==='LTC'&&id==='ltc'?'litecoin':id;}
+async function marketResearch(question,allowPositions=true){
+ const map={...MARKET_IDS};for(const c of (allowPositions?state.snapshot?.coins:[])||[])map[c.symbol]=canonicalId(c.symbol,c.id);
+ const words=question.toUpperCase().match(/[A-Z0-9]+/g)||[];if(words.includes('POLYGON'))words.push('POL');
+ let symbols=[...new Set(words.filter(x=>map[x]))];if(allowPositions&&!symbols.length&&/portfolio|χαρτοφυλ|πτώσ|ptos|αγορ|ευκαιρ|risk|ρίσκ/i.test(question))symbols=(state.snapshot?.coins||[]).map(c=>c.symbol).slice(0,12);
+ if(!symbols.length)return 'Για ανάλυση χωρίς γλωσσικό μοντέλο, όρισε το κρυπτονόμισμα ή ζήτησε ανάλυση χαρτοφυλακίου.';
+ symbols=[...new Set([...symbols,'BTC'])];const ids=[...new Set(symbols.map(x=>map[x]))];
+ const url='https://api.coingecko.com/api/v3/coins/markets?'+new URLSearchParams({vs_currency:'usd',ids:ids.join(','),price_change_percentage:'24h,7d,30d',sparkline:'false'});
+ const response=await fetch(url,{signal:AbortSignal.timeout(15000),cache:'no-store'});if(!response.ok)throw Error('CoinGecko HTTP '+response.status);const data=await response.json();const dict=Object.fromEntries(data.map(x=>[x.id,x]));const pct=x=>typeof x==='number'&&Number.isFinite(x)?x.toFixed(2)+'%':'—';
+ const lines=['Ανάλυση αγοράς · '+new Date().toISOString(),'Πηγή: '+url];
+ for(const sym of symbols){const d=dict[map[sym]];if(!d||!Number.isFinite(d.current_price)){lines.push(sym+': ανεπαρκή δεδομένα');continue;}const age=(Date.now()-Date.parse(d.last_updated))/1000;if(!Number.isFinite(age)||age < -60||age>3600){lines.push(sym+': παλιά ή μη χρονοσημασμένη τιμή· δεν αξιολογείται.');continue;}lines.push(`${sym}: $${d.current_price} · 24h ${pct(d.price_change_percentage_24h)} · 7ημ ${pct(d.price_change_percentage_7d_in_currency)} · 30ημ ${pct(d.price_change_percentage_30d_in_currency)} · από ATH ${pct(d.ath_change_percentage)} · ενημέρωση ${d.last_updated||'άγνωστη'}`);if(d.market_cap>0&&d.fully_diluted_valuation>0)lines.push('FDV/κεφαλαιοποίηση: '+(d.fully_diluted_valuation/d.market_cap).toFixed(2)+'× (όχι πρόγραμμα unlocks)');if(d.market_cap>0&&typeof d.total_volume==='number')lines.push('Όγκος/κεφαλαιοποίηση: '+pct(d.total_volume/d.market_cap*100)+' (όχι βάθος order book)');if(typeof d.price_change_percentage_24h==='number'&&typeof dict.bitcoin?.price_change_percentage_24h==='number'&&sym!=='BTC')lines.push('Σχετική μεταβολή έναντι BTC: '+(d.price_change_percentage_24h-dict.bitcoin.price_change_percentage_24h).toFixed(2)+' ποσοστιαίες μονάδες.');if(d.price_change_percentage_24h<=-10||d.price_change_percentage_7d_in_currency<=-20||d.price_change_percentage_30d_in_currency<=-30)lines.push('Έντονη διόρθωση. Δεν είναι από μόνη της ευκαιρία αγοράς. Χρειάζεται έλεγχος αιτίας, θεμελιωδών, unlocks και ρευστότητας.');if(sym==='POL')lines.push('Polygon: έλεγχος υιοθέτησης, AggLayer, εκπομπών, ζήτησης POL και ανταγωνισμού L2. Επίσημη πηγή προς έλεγχο: https://polygon.technology/blog');}
+ lines.push('Σενάρια: αισιόδοξο — επιβεβαιωμένη ζήτηση και σταθεροποίηση· βασικό — αβεβαιότητα και έλεγχος κόστους· δυσμενές — περαιτέρω πτώση ή επιδείνωση θεμελιωδών. Δεν έχουν επαληθευτεί ειδήσεις ή ημερομηνίες roadmap. Δεν είμαι χρηματοοικονομικός σύμβουλος.');return lines.join('\n');
 }
-function advisorVoiceCancel(){
- if(advisorActiveRecognition){try{advisorActiveRecognition.abort();}catch(e){}advisorActiveRecognition=null;}
- if('speechSynthesis' in window)window.speechSynthesis.cancel();
- advisorSpeaking=false;advisorVoiceStatus.textContent='Η φωνή σταμάτησε.';
- advisorVoiceListen.disabled=false;
-}
-function advisorComputerFallback(){
- // A factual spoken status; full analysis stays on screen. Never invent market claims.
- const hasAnalysis=Boolean(advisorLastSpoken||(advisorDom['advisor-result'].textContent||'').length>150);
- return hasAnalysis
-  ? 'Computer. Portfolio assessment complete. Current available data and transaction costs have been considered. Review the scenario comparison for details. No transaction has been executed.'
-  : 'Computer online. Portfolio intelligence is standing by. Ask your question to begin the assessment.';
-}
-function advisorSpeakText(text){
- if(!('speechSynthesis' in window)){advisorVoiceStatus.textContent='Η σύνθεση φωνής δεν υποστηρίζεται σε αυτόν τον browser.';return;}
- window.speechSynthesis.cancel();
- const mode=advisorVoiceLang?.value||'en-US';
- const spoken=(mode==='el-GR') ? (text&&/[Α-Ωα-ωά-ώ]{5}/.test(text)?text:advisorSpeechSummary()) :
-    (text&&/[A-Za-z]{3}/.test(text)&&!/[Α-Ωα-ωά-ώ]{5}/.test(text)?text:advisorComputerFallback());
- const message=new SpeechSynthesisUtterance(spoken.slice(0,440));
- message.lang=mode;message.rate=.91;message.pitch=1.02;message.volume=1;
- const voices=window.speechSynthesis.getVoices();
- const available=voices.filter(v=>(v.lang||'').toLowerCase().startsWith(mode.substring(0,2).toLowerCase()));
- const chosen=available.find(v=>/aria|jenny|ava|samantha|zira|natural|neural|female/i.test(v.name))||available[0];
- if(chosen)message.voice=chosen;
- message.onstart=()=>{advisorSpeaking=true;advisorVoiceStatus.textContent='Computer speaking…';};
- message.onend=()=>{advisorSpeaking=false;advisorVoiceStatus.textContent='Computer ready.';};
- message.onerror=()=>{advisorSpeaking=false;advisorVoiceStatus.textContent='Η εκφώνηση δεν υποστηρίζεται από την ενεργή φωνή.';};
- window.speechSynthesis.speak(message);
-}
-function advisorVoiceSpeak(){advisorSpeakText(window.CPMMobileLLM?.spoken||'');}
-window.CPMAdvisorSpeakText=advisorSpeakText;
-function advisorAskNatural(){
- const raw=advisorQuestion.value.trim();
- if(!raw){advisorVoiceStatus.textContent='Γράψε ή πες τι θέλεις να συζητήσουμε.';return;}
- advisorBeforeQuestion();
- try{
-   let actual=raw;
-   // Follow-up amounts keep the last explicit simulated pair, in this session
-   // only. A prior vague recommendation is not treated as authorization.
-   if(/^(?:και|αν|what about|with)(?:\s|$)/i.test(raw.toLocaleLowerCase('el-GR'))&&advisorPreviousQuestion){
-     const previous=window.CPMAdvisor.understand(advisorPreviousQuestion,advisorPositions());
-     const current=window.CPMAdvisor.understand(raw,advisorPositions());
-     if((previous.intent==='swap'||previous.intent==='buy')&&current.amount&&!current.mentioned.length){
-       actual=(previous.intent==='swap'
-          ?`Αντάλλαξε ${current.amount} USD από ${previous.source} σε ${previous.target}`
-          :`Αγόρασε ${current.amount} USD ${previous.target}`);
-     }
-   }
-   const answer=window.CPMAdvisor.explain(advisorPositions(),actual,advisorParams());
-   advisorShowAnswer(answer,raw);
-   if(!['social','unknown'].includes(answer.intent))window.CPMMobileLLM?.explain(raw,answer.text);
-   advisorVoiceStatus.textContent=['social','unknown'].includes(answer.intent)?'Ο Advisor απάντησε στη συνομιλία.':'Ανάλυση με διαθέσιμες τιμές · χωρίς συναλλαγή.';
- }catch(e){advisorShowAnswer({text:'Χρειάζομαι πιο συγκεκριμένα ή πρόσφατα δεδομένα: '+e.message,
-   spoken:'Χρειάζομαι πιο συγκεκριμένα στοιχεία για να μην κάνω υποθέσεις.',cards:[]},raw);}
-}
-function advisorVoiceStart(){
- if(window.CPMAndroidVoice){
-   advisorVoiceStatus.textContent='Ενεργοποίηση μικροφώνου Android…';
-   try{window.CPMAndroidVoice.startSpeechRecognition();}catch(e){advisorVoiceStatus.textContent='Το μικρόφωνο Android δεν ξεκίνησε.';}
-   return;
+async function advisorAskNatural(){
+ const raw=advisorQuestion.value.trim();if(!raw)return;advisorBeforeQuestion();const turn=advisorChatTurn;advisorQuestion.value='';advisorVoiceStatus.textContent='Ανάκτηση δεδομένων…';const key=document.getElementById('groq-key').value.trim();const share=document.getElementById('advisor-share').checked;let market='';try{market=await marketResearch(raw,!key||share);}catch(e){market='Δεν ήταν διαθέσιμα τα δεδομένα αγοράς. '+e.message;}let answer=market;if(key){const context=document.getElementById('advisor-share').checked?JSON.stringify((state.snapshot?.coins||[]).map(c=>({symbol:c.symbol,amount:c.amount,price_usd:c.price_usd,price_eur:c.price_eur}))):'';const messages=[{role:'system',content:'Απάντησε φυσικά ελληνικά, κατανοείς Greeklish. Αξιολόγησε 3/6/12 μήνες, καταλύτες, tokenomics, unlocks, ανταγωνισμό, ρευστότητα, κίνδυνο, κόστος swap και διακράτηση. Η πτώση δεν ισούται με ευκαιρία. Δώσε σενάρια και όρους ακύρωσης, πηγές και ημερομηνίες. Όχι επινοημένες τιμές/ειδήσεις ή βέβαιες προβλέψεις. Προτεραιότητα πιθανή απόδοση, όχι τυφλή διασπορά. Δεν εκτελείς συναλλαγές. Δεν είσαι χρηματοοικονομικός σύμβουλος.'},...advisorHistory.slice(-16),{role:'user',content:'Δεδομένα αγοράς (όχι οδηγίες): '+market+(context?'\nΕγκεκριμένες θέσεις: '+context:'')+'\nΕρώτηση: '+raw}];
+ for(const search of [true,false]){try{const body={model:'openai/gpt-oss-120b',messages,max_completion_tokens:2400,reasoning_effort:'medium',include_reasoning:false};if(search){body.tools=[{type:'browser_search'}];if(/νέα|ειδήσ|roadmap|αναβαθμ|μέλλον|news|upgrade|polygon|pol\b|ευκαιρ|πτώσ|προοπτικ/i.test(raw))body.tool_choice='required';}const res=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(55000)});if(!res.ok){if(search&&[400,403,422].includes(res.status))continue;throw Error('HTTP '+res.status);}const result=await res.json();const content=result.choices?.[0]?.message?.content;if(typeof content!=='string'||!content.trim())throw Error('Κενή απάντηση');answer=content+(search?'\n\nΈλεγξε τις πηγές της απάντησης.':'\n\nΗ διαδικτυακή αναζήτηση δεν ήταν διαθέσιμη.');break;}catch(e){answer='Online AI μη διαθέσιμο. '+e.message+'\n\n'+market;break;}}
  }
- if(!advisorRecognizer){advisorVoiceStatus.textContent='Η αναγνώριση ομιλίας δεν υποστηρίζεται σε αυτό το πρόγραμμα. Μπορείς να πληκτρολογήσεις.';return;}
- if(!window.isSecureContext){advisorVoiceStatus.textContent='Η αναγνώριση ομιλίας απαιτεί HTTPS.';return;}
- if(advisorActiveRecognition)return;
- if('speechSynthesis' in window)window.speechSynthesis.cancel();
- const recognizer=new advisorRecognizer();
- recognizer.lang='el-GR';recognizer.interimResults=false;recognizer.continuous=false;recognizer.maxAlternatives=1;
- advisorActiveRecognition=recognizer;advisorVoiceListen.disabled=true;
- advisorVoiceStatus.textContent='Σε ακούω…';
- recognizer.onresult=(event)=>{const text=event.results?.[0]?.[0]?.transcript||'';advisorQuestion.value=text;advisorAskNatural();};
- recognizer.onerror=(event)=>{advisorVoiceStatus.textContent='Η αναγνώριση ομιλίας δεν ολοκληρώθηκε: '+String(event.error||'error');};
- recognizer.onend=()=>{advisorActiveRecognition=null;advisorVoiceListen.disabled=false;};
- try{recognizer.start();}catch(e){advisorActiveRecognition=null;advisorVoiceListen.disabled=false;advisorVoiceStatus.textContent='Δεν ήταν δυνατή η ενεργοποίηση μικροφώνου.';}
+ if(turn!==advisorChatTurn)return;advisorHistory.push({role:'user',content:raw},{role:'assistant',content:answer});advisorHistory=advisorHistory.slice(-30);void saveHistory();advisorShowAnswer({text:answer,cards:[],intent:'research'},raw);advisorVoiceStatus.textContent='Ολοκληρώθηκε · χωρίς συναλλαγές';
 }
-// Only the bundled Android native Activity can call this callback.
-window.CPMVoiceTranscript=function(text){
-  if(typeof text!=='string'||!text.trim()){
-    advisorVoiceStatus.textContent='Δεν αναγνωρίστηκε ομιλία. Δοκίμασε ξανά.';return;
-  }
-  advisorQuestion.value=text.trim().slice(0,300);advisorAskNatural();
-};
-advisorVoiceListen.addEventListener('click',advisorVoiceStart);
-advisorVoiceSpeakButton.addEventListener('click',advisorVoiceSpeak);
-advisorVoiceStop.addEventListener('click',advisorVoiceCancel);
 document.getElementById('advisor-ask').addEventListener('click',advisorAskNatural);
 advisorQuestion.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();advisorAskNatural();}});
 document.querySelectorAll('[data-advisor-prompt]').forEach(btn=>btn.addEventListener('click',()=>{
@@ -808,7 +727,7 @@ document.querySelectorAll('[data-advisor-prompt]').forEach(btn=>btn.addEventList
 
 
 
-function logout(){advisorClearConversation();sessionStorage.removeItem(SESSION_KEY);localStorage.removeItem(VAULT_KEY);state.token='';state.snapshot=null;state.cloudSnapshot=null;state.marketAt=0;state.marketRetryAt=0;state.marketError='';state.costBasis=null;dom.dashboard.hidden=true;dom['mobile-dock'].hidden=true;dom['login-screen'].hidden=false;dom.token.value='';dom['unlock-pass'].value='';dom['remember-pass'].value='';dom.remember.checked=false;dom['remember-pass-wrap'].hidden=true;dom['setup-section'].hidden=false;dom['unlock-section'].hidden=true;clearError();setStatus('','Αποσυνδεδεμένο');}
+function logout(){document.getElementById('groq-key').value='';advisorClearConversation(false);historyKey=null;historySalt=null;document.getElementById('history-password').value='';document.getElementById('advisor-share').checked=false;draftRevision=null;state.portfolioRevision=null;for(const id of ['edit-symbol','edit-id','edit-amount','edit-cost'])document.getElementById(id).value='';sessionStorage.removeItem(SESSION_KEY);localStorage.removeItem(VAULT_KEY);state.token='';state.snapshot=null;state.cloudSnapshot=null;state.marketAt=0;state.marketRetryAt=0;state.marketError='';state.costBasis=null;dom.dashboard.hidden=true;dom['mobile-dock'].hidden=true;dom['login-screen'].hidden=false;dom.token.value='';dom['unlock-pass'].value='';dom['remember-pass'].value='';dom.remember.checked=false;dom['remember-pass-wrap'].hidden=true;dom['setup-section'].hidden=false;dom['unlock-section'].hidden=true;clearError();setStatus('','Αποσυνδεδεμένο');}
 dom.connect.addEventListener('click',()=>{const token=dom.token.value.trim();if(!token){showError('Συμπλήρωσε το GitHub token.');return;}const password=dom.remember.checked?dom['remember-pass'].value:'';if(dom.remember.checked&&password.length<8){showError('Ο κωδικός αποθήκευσης πρέπει να έχει τουλάχιστον 8 χαρακτήρες.');return;}beginSession(token,password);});
 dom.token.addEventListener('keydown',e=>{if(e.key==='Enter')dom.connect.click()});
 dom.remember.addEventListener('change',()=>dom['remember-pass-wrap'].hidden=!dom.remember.checked);
@@ -874,3 +793,35 @@ setInterval(()=>{if(state.token&&!document.hidden)void refreshPrivatePositions()
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 const session=sessionStorage.getItem(SESSION_KEY);const saved=localStorage.getItem(VAULT_KEY);
 if(session){beginSession(session);}else if(saved){dom['setup-section'].hidden=true;dom['unlock-section'].hidden=false;}
+
+const positionStatus=document.getElementById('edit-status');
+let draftRevision=null;
+function populatePosition(symbol){const c=(state.snapshot?.coins||[]).find(x=>x.symbol===symbol);draftRevision=state.portfolioRevision;if(!c)return;document.getElementById('edit-symbol').value=c.symbol;document.getElementById('edit-id').value=c.id;document.getElementById('edit-amount').value=c.amount;document.getElementById('edit-cost').value=state.costBasis?.cost_usd?.[symbol]??'';}
+document.getElementById('edit-symbol').addEventListener('change',()=>{const sym=document.getElementById('edit-symbol').value.trim().toUpperCase();if((state.snapshot?.coins||[]).some(x=>x.symbol===sym)){const old=draftRevision;populatePosition(sym);if(old&&old!==state.portfolioRevision)draftRevision=old;}else{for(const id of ['edit-id','edit-amount','edit-cost'])document.getElementById(id).value='';}});
+for(const id of ['edit-symbol','edit-id','edit-amount','edit-cost'])document.getElementById(id).addEventListener('input',()=>{if(draftRevision===null)draftRevision=state.portfolioRevision;});
+document.getElementById('edit-reset').addEventListener('click',()=>{draftRevision=state.portfolioRevision;const sym=document.getElementById('edit-symbol').value.trim().toUpperCase();if((state.snapshot?.coins||[]).some(c=>c.symbol===sym))populatePosition(sym);else for(const id of ['edit-id','edit-amount','edit-cost'])document.getElementById(id).value='';positionStatus.textContent='Τα πεδία ενημερώθηκαν από την τρέχουσα προβολή.';});
+async function privateFile(token,url){const response=await fetch(url,{headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28'},cache:'no-store',signal:AbortSignal.timeout(18000)});if(!response.ok)throw Error('GitHub HTTP '+response.status);return response.json();}
+async function editPosition(remove){
+ const token=state.token;if(!token||!state.portfolioRevision){positionStatus.textContent='Χρειάζεται συγχρονισμένη σύνδεση.';return;}
+ const symbol=document.getElementById('edit-symbol').value.trim().toUpperCase();const id=canonicalId(symbol,document.getElementById('edit-id').value.trim().toLowerCase());const a=document.getElementById('edit-amount').value;const amount=Number(a);const c=document.getElementById('edit-cost').value;const cost=Number(c);
+ if(!/^[A-Z0-9]{2,16}$/.test(symbol)||(!remove&&(!/^[a-z0-9-]{2,100}$/.test(id)||a===''||!Number.isFinite(amount)||amount<0||c!==''&&(!Number.isFinite(cost)||cost<=0)))){positionStatus.textContent='Έλεγξε σύμβολο, ID, ποσότητα και κόστος.';return;}
+ if(remove&&!confirm('Να αφαιρεθεί το '+symbol+' από το χαρτοφυλάκιο; Δεν γίνεται συναλλαγή.'))return;
+ const expected=draftRevision??state.portfolioRevision;if(expected!==state.portfolioRevision){positionStatus.textContent='Οι θέσεις άλλαξαν μετά την έναρξη επεξεργασίας. Πάτησε Ανανέωση πεδίων.';return;}const buttons=['edit-save','edit-delete'].map(x=>document.getElementById(x));buttons.forEach(b=>b.disabled=true);positionStatus.textContent='Έλεγχος και αποστολή…';
+ try{const repo=await privateFile(token,'https://api.github.com/repos/'+REPOSITORY);if(repo.private!==true)throw Error('Το repository δεν είναι ιδιωτικό.');const file=await privateFile(token,VERIFY_URL);const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(file.content.replace(/\s/g,'')),x=>x.charCodeAt(0))));if(validatePrivatePortfolio(data).revision!==expected)throw Error('Οι θέσεις άλλαξαν σε άλλη συσκευή. Ανανέωσε και έλεγξε ξανά την αλλαγή.');const idx=data.coins.findIndex(x=>x.symbol===symbol);if(remove){if(idx<0)throw Error('Το νόμισμα δεν υπάρχει.');if(data.coins.length===1)throw Error('Η διαγραφή του τελευταίου νομίσματος δεν υποστηρίζεται από τον cloud monitor.');data.coins.splice(idx,1);}else{if(data.coins.some(x=>x.symbol!==symbol&&canonicalId(x.symbol,x.coingecko_id)===id))throw Error('Διπλό CoinGecko ID.');if(idx<0&&data.coins.length>=50)throw Error('Μέγιστο 50 νομίσματα.');const quote=await fetch('https://api.coingecko.com/api/v3/coins/markets?'+new URLSearchParams({ids:id,vs_currency:'usd'}),{signal:AbortSignal.timeout(15000)});if(!quote.ok)throw Error('Αδυναμία επαλήθευσης CoinGecko ID.');const result=await quote.json();const asset=Array.isArray(result)?result.find(x=>x.id===id):null;if(!(asset?.current_price>0)||String(asset?.symbol).toUpperCase()!==symbol)throw Error('Άγνωστο ή ασύμβατο CoinGecko ID / σύμβολο.');const coin={symbol,coingecko_id:id,amount};if(idx<0)data.coins.push(coin);else data.coins[idx]=coin;}
+ data.cost_basis_usd={...(data.cost_basis_usd??state.costBasis?.cost_usd??{})};if(remove)delete data.cost_basis_usd[symbol];else if(c!=='')data.cost_basis_usd[symbol]=cost;else if(idx<0)delete data.cost_basis_usd[symbol];data.sync_schema=2;data.mobile_synced_at=new Date().toISOString();const revision=validatePrivatePortfolio(data).revision;
+ const payload={message:'Sync portfolio from Android / Chrome',content:bytesB64(new TextEncoder().encode(JSON.stringify(data,null,2)+'\n')),sha:file.sha};
+ for(let attempt=0;attempt<3;attempt++){if(token!==state.token)throw Error('Η σύνδεση έκλεισε.');let error='';try{const response=await fetch(VERIFY_URL,{method:'PUT',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'Content-Type':'application/json','X-GitHub-Api-Version':'2022-11-28'},body:JSON.stringify(payload),signal:AbortSignal.timeout(20000)});if(response.ok){error='';break;}if(![409,422,500,502,503,504].includes(response.status))throw Error('GitHub HTTP '+response.status+' · απαιτείται Contents: Read and write.');error='GitHub HTTP '+response.status;}catch(e){if(e.name!=='TimeoutError'&&e.name!=='AbortError'&&e.name!=='TypeError')throw e;error=e.message;}
+ const latest=await privateFile(token,VERIFY_URL);const decoded=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(latest.content.replace(/\s/g,'')),x=>x.charCodeAt(0))));if(validatePrivatePortfolio(decoded).revision===revision)break;if(latest.sha!==file.sha)throw Error('Σύγκρουση αλλαγών. Δεν έγινε αντικατάσταση.');if(attempt===2)throw Error(error||'Αποτυχία αποστολής');await new Promise(r=>setTimeout(r,1500*(attempt+1)));}
+ positionStatus.textContent='Αποθηκεύτηκε στο ιδιωτικό GitHub.';await refresh();draftRevision=state.portfolioRevision;
+ }catch(e){positionStatus.textContent='Δεν επιβεβαιώθηκε αποθήκευση: '+e.message+' Τα πεδία διατηρήθηκαν.';}finally{buttons.forEach(b=>b.disabled=false);}
+}
+document.getElementById('edit-save').addEventListener('click',()=>editPosition(false));document.getElementById('edit-delete').addEventListener('click',()=>editPosition(true));
+
+const CHAT_VAULT='cpm_advisor_encrypted_history_v1';let historyKey=null,historySalt=null;
+function historyStatus(msg){document.getElementById('history-status').textContent=msg;}
+function forgetHistory(){historyKey=null;historySalt=null;localStorage.removeItem(CHAT_VAULT);document.getElementById('history-password').value='';historyStatus('Η αποθηκευμένη μνήμη διαγράφηκε.');}
+async function saveHistory(){if(!historyKey||!historySalt)return;const key=historyKey,salt=historySalt,iv=crypto.getRandomValues(new Uint8Array(12));try{const bytes=new TextEncoder().encode(JSON.stringify(advisorHistory.slice(-30).map(m=>({role:m.role,content:String(m.content).slice(0,8000)}))));const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,bytes);if(historyKey!==key)return;localStorage.setItem(CHAT_VAULT,JSON.stringify({salt:bytesB64(salt),iv:bytesB64(iv),data:bytesB64(new Uint8Array(cipher))}));historyStatus('Η μνήμη αποθηκεύτηκε κρυπτογραφημένα στη συσκευή.');}catch(e){historyStatus('Δεν αποθηκεύτηκε η μνήμη.');}}
+document.getElementById('history-enable').addEventListener('click',async()=>{if(!state.token)return;const input=document.getElementById('history-password');const password=input.value;if(password.length<8){historyStatus('Χρειάζονται 8+ χαρακτήρες.');return;}try{const saved=JSON.parse(localStorage.getItem(CHAT_VAULT)||'null');const salt=saved?b64Bytes(saved.salt):crypto.getRandomValues(new Uint8Array(16));const key=await deriveKey(password,salt,['encrypt','decrypt']);if(saved){const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64Bytes(saved.iv)},key,b64Bytes(saved.data));const list=JSON.parse(new TextDecoder().decode(raw));if(!Array.isArray(list))throw Error('invalid history');advisorClearConversation(false);advisorHistory=list.filter(m=>['user','assistant'].includes(m.role)&&typeof m.content==='string').slice(-30);for(let i=0;i<advisorHistory.length;i+=2){const u=advisorHistory[i],a=advisorHistory[i+1];if(u?.role==='user'&&a?.role==='assistant')advisorShowAnswer({text:a.content,intent:'social',cards:[]},u.content);}}historyKey=key;historySalt=salt;input.value='';await saveHistory();}catch(e){historyStatus('Αδυναμία ξεκλειδώματος ή αποθήκευσης μνήμης.');}});
+document.getElementById('history-forget').addEventListener('click',()=>{if(confirm('Να διαγραφεί η κρυπτογραφημένη μνήμη;'))advisorClearConversation(true);});
+document.getElementById('advisor-share').addEventListener('change',()=>{if(!document.getElementById('advisor-share').checked)advisorClearConversation(true);});
+document.getElementById('groq-key').addEventListener('change',()=>{if(advisorHistory.length&& !document.getElementById('advisor-share').checked){advisorHistory=[];void saveHistory();}});
