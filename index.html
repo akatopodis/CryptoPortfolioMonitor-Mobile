@@ -6,11 +6,11 @@
   <meta name="theme-color" content="#0b1424">
   <meta name="color-scheme" content="dark">
   <meta name="description" content="Ιδιωτική προβολή του Crypto Portfolio Monitor από το κινητό, με κλειστό υπολογιστή.">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com https://api.coingecko.com https://api.groq.com; img-src 'self' data:; style-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'self'; frame-ancestors 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com https://api.coingecko.com https://api.groq.com https://api.kraken.com https://api.exchange.coinbase.com; img-src 'self' data:; style-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'self'; frame-ancestors 'none'">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png">
   <link rel="apple-touch-icon" href="./assets/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=13.3.2">
+  <link rel="stylesheet" href="./styles.css?v=14.4.0">
   <title>Crypto Portfolio — Cloud</title>
 </head>
 <body>
@@ -18,7 +18,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="mark">C<span>↗</span></div>
-        <div><strong>CRYPTO <span>PORTFOLIO</span></strong><small>RESEARCH ADVISOR · V13.3.2</small></div>
+        <div><strong>CRYPTO <span>PORTFOLIO</span></strong><small>MOBILE PRO · V14.4.0</small></div>
       </div>
       <div class="top-actions"><span class="top-status" id="status"><i></i> Αποσυνδεδεμένο</span><button id="refresh" class="icon-btn" type="button" aria-label="Ανανέωση τιμών" title="Ανανέωση τιμών"><span aria-hidden="true">↻</span></button><button id="lock" class="icon-btn" type="button" title="Έξοδος" aria-label="Έξοδος"><span aria-hidden="true">⏻</span></button></div>
     </header>
@@ -29,10 +29,10 @@
         <a href="#performance">↗  Γραφήματα</a>
         <a href="#asset-intelligence">◎  Ανάλυση</a>
         <a href="#offline-advisor">◈  Advisor</a>
-        <a href="#holdings">▤  Νομίσματα</a>
+        <a href="#holdings">▤  Νομίσματα</a><a href="#market-pro">↗ Αγορά PRO</a><a href="#strategy-pro">Στρατηγική</a>
       </nav>
       <section class="headline" id="overview">
-        <div><p class="eyebrow">ULTIMATE STUDIO  /  CLOUD OVERVIEW</p><h1>Η συνολική εικόνα <span class="premium-asterisk">✦</span></h1><p class="muted last-updated" id="last-updated">—</p><div class="market-source-line"><span id="market-source" class="market-source">CLOUD SNAPSHOT · GitHub</span><span id="market-message">Αναμονή ζωντανών τιμών</span></div><div id="holdings-sync-status" class="holdings-sync-status" aria-live="polite">ΘΕΣΕΙΣ: αναμονή συγχρονισμού</div></div>
+        <div><p class="eyebrow">ULTIMATE STUDIO  /  CLOUD OVERVIEW</p><h1>Η συνολική εικόνα <span class="premium-asterisk">✦</span></h1><p class="muted last-updated" id="last-updated">—</p><div class="market-source-line"><span id="market-source" class="market-source">CLOUD SNAPSHOT · GitHub</span><span id="market-message">Αναμονή ζωντανών τιμών</span></div><p id="mp-storage-status" class="muted"></p><div id="holdings-sync-status" class="holdings-sync-status" aria-live="polite">ΘΕΣΕΙΣ: αναμονή συγχρονισμού</div></div>
         <div class="currency-switch" role="group" aria-label="Νόμισμα"><button type="button" id="usd-btn" class="active">USD</button><button type="button" id="eur-btn">EUR</button></div>
       </section>
       <section class="hero-grid">
@@ -127,24 +127,26 @@
         <div class="desktop-table"><div class="table-titles"><span>ΝΟΜΙΣΜΑ</span><span>ΠΟΣΟΤΗΤΑ</span><span>ΤΙΜΗ ΜΟΝΑΔΑΣ USD / EUR</span><span>ΑΞΙΑ</span><span>24H</span><span>ΚΑΤΑΝΟΜΗ</span></div><div id="coins-desktop"></div></div>
         <div class="mobile-coins" id="coins-mobile"></div>
       </section>
+<section class="panel mp-panel" id="market-pro"><div class="section-head"><div><p class="eyebrow">MOBILE PRO</p><h2>Αγορά · Ιστορικές αποδόσεις</h2></div></div><div class="mp-body"><div class="mp-controls"><label>Περίοδος<select id="mp-period"><option value="60">1 λεπτό</option><option value="300">5 λεπτά</option><option value="900">15 λεπτά</option><option value="3600">1 ώρα</option><option value="14400">4 ώρες</option><option value="86400" selected>24 ώρες</option><option value="604800">7 ημέρες</option><option value="1209600">14 ημέρες</option><option value="2592000">1 μήνας</option><option value="7776000">3 μήνες</option><option value="17280000">200 ημέρες</option><option value="31536000">1 έτος</option></select></label><label>Ανανέωση CoinGecko<select id="mp-refresh"><option value="60">60″</option><option value="120" selected>120″</option><option value="300">5 λεπτά</option></select></label><label>Ταξινόμηση<select id="mp-sort"><option value="value">Αξία</option><option value="up">Άνοδος</option><option value="down">Πτώση</option></select></label><button id="mp-load" type="button">Λήψη ιστορικού</button></div><p id="mp-spot-status" class="muted">Τιμές ανταλλακτηρίων: αναμονή.</p><p id="mp-status" role="status" class="muted">Επίλεξε περίοδο ή νόμισμα.</p><div class="mp-row mp-head"><span>Νόμισμα</span><span>Τιμή USD</span><span>Μεταβολή</span><span>Αξία θέσης</span></div><div id="mp-rows" class="mp-rows"></div><p id="mp-breadth" class="muted"></p><div class="mp-controls"><label>Τοπική ειδοποίηση<select id="mp-alert-coin"></select></label><label>Μονάδα στόχου<select id="mp-alert-unit"><option value="USD">USD</option></select></label><label>Συνθήκη<select id="mp-alert-dir"><option value="above">Πάνω από</option><option value="below">Κάτω από</option></select></label><label><span id="mp-alert-caption">Τιμή USD</span><input type="number" id="mp-alert-price" min="0" step="any" inputmode="decimal"></label><button id="mp-alert-set" type="button">Ορισμός</button></div><p id="mp-alert-status" role="status" class="muted">Τοπική ειδοποίηση μόνο όσο η Αγορά PRO είναι ανοιχτή.</p><label>Γράφημα νομίσματος<select id="mp-coin"></select></label><div class="mp-presets"><button id="mp-zoom-in" type="button">+</button><button id="mp-zoom-out" type="button">−</button><button id="mp-zoom-reset" type="button">Επαναφορά</button><label>Τύπος<select id="mp-chart-type"><option value="candles">Κεριά</option><option value="line">Γραμμή</option></select></label><label class="mp-check"><input id="mp-sma" type="checkbox" checked> SMA20</label></div><div class="mp-chart"><canvas id="mp-chart" role="img" aria-label="Ιστορικά κεριά USD"></canvas></div><p id="mp-indicators" class="muted"></p><p id="mp-chart-detail" class="muted" aria-live="polite">Πάτησε στο γράφημα για τιμές κεριού.</p><p id="mp-quote-details" class="muted"></p><p class="muted">Ιστορικά κεριά Kraken / Coinbase, κατά προσέγγιση απόδοση. Η τιμή της θέσης είναι η τιμή αναφοράς του χαρτοφυλακίου. Δεν αναμειγνύονται οι πηγές στους υπολογισμούς απόδοσης.</p></div></section>
+<section class="panel mp-panel" id="strategy-pro"><div class="section-head"><div><p class="eyebrow">STRATEGY LAB</p><h2>Επενδυτική στρατηγική</h2></div></div><div class="mp-body"><div class="mp-controls"><label>Εργαλείο<select id="mp-mode"><option value="swap">Ανταλλαγή</option><option value="dca">Πρόσθετη αγορά (DCA)</option><option value="target">Στόχος τιμής</option><option value="stress">Κίνδυνος / Stress test</option><option value="quantity">Προσομοίωση ποσότητας</option></select></label><label>Νόμισμα<select id="mp-source"></select></label><label id="mp-dest-label">Προς<select id="mp-dest"></select></label><label id="mp-input-label"><span id="mp-input-caption">Ποσοστό ανταλλαγής %</span><input id="mp-input" type="number" step="any" value="25" inputmode="decimal"></label><label id="mp-fee-label">Κόστος %<input id="mp-fee" type="number" step="0.1" min="0" max="100" value="1"></label><label id="mp-price-label" hidden>Υποθετική τιμή USD<input id="mp-price" type="number" step="any" min="0" inputmode="decimal"></label></div><div id="mp-presets" class="mp-presets"></div><div id="mp-result" class="mp-result" aria-live="polite"></div><p id="mp-strategy-fresh" class="muted"></p><p class="muted">Υποθετικοί υπολογισμοί, χωρίς εκτέλεση συναλλαγών ή αλλαγές στο GitHub. Οι προμήθειες είναι παραδοχές.</p></div></section>
       <footer><div><i class="live-dot"></i> Ιδιωτικά δεδομένα · Ιδιωτικός συγχρονισμός GitHub</div><div id="footer-update">—</div></footer>
     </main>
     <nav id="mobile-dock" class="mobile-dock" aria-label="Πλοήγηση εφαρμογής" hidden>
-      <a href="#overview"><span>◈</span>Αρχική</a><a href="#performance"><span>⌁</span>Γράφημα</a><a href="#asset-intelligence"><span>◎</span>Ανάλυση</a><a href="#offline-advisor"><span>◈</span>Advisor</a><a href="#holdings"><span>▤</span>Coins</a>
+      <a href="#overview"><span>◈</span>Αρχική</a><a href="#performance"><span>⌁</span>Γράφημα</a><a href="#asset-intelligence"><span>◎</span>Ανάλυση</a><a href="#offline-advisor"><span>◈</span>Advisor</a><a href="#holdings"><span>▤</span>Νομίσματα</a><a href="#market-pro"><span>↗</span>Αγορά</a><a href="#strategy-pro"><span>◇</span>Στρατηγική</a>
     </nav>
 
     <section id="login-screen" class="login-screen">
       <div class="login-card">
         <div class="login-mark">C<span>↗</span></div><p class="eyebrow">PRIVATE CLOUD ACCESS</p><h1>Το portfolio σου.<br><em>Παντού.</em></h1><p class="login-intro">Δες τα τελευταία στοιχεία από το ιδιωτικό σου GitHub, ακόμη και με κλειστό υπολογιστή.</p>
         <div id="login-error" class="login-error" hidden></div>
-        <div id="setup-section"><label for="token">GitHub token <small>(Contents: Read and write για επεξεργασία)</small></label><input id="token" type="password" spellcheck="false" autocomplete="off" placeholder="github_pat_…"><label class="checkline"><input type="checkbox" id="remember"> Κρυπτογραφημένη αποθήκευση σε αυτή τη συσκευή</label><div id="remember-pass-wrap" hidden><label for="remember-pass">Κωδικός ξεκλειδώματος (8+ χαρακτήρες)</label><input id="remember-pass" type="password" autocomplete="new-password" placeholder="Προσωπικός κωδικός"></div><button id="connect" class="primary" type="button">Σύνδεση στο Cloud <span>→</span></button></div>
+        <div id="setup-section"><label for="token">GitHub token <small>(Contents: Read and write για επεξεργασία)</small></label><input id="token" type="password" spellcheck="false" autocomplete="off" placeholder="github_pat_…"><label class="checkline"><input type="checkbox" id="remember"> Κρυπτογραφημένη αποθήκευση κλειδιού και τελευταίου χαρτοφυλακίου σε αυτή τη συσκευή</label><div id="remember-pass-wrap" hidden><label for="remember-pass">Κωδικός ξεκλειδώματος (8+ χαρακτήρες)</label><input id="remember-pass" type="password" autocomplete="new-password" placeholder="Προσωπικός κωδικός"></div><button id="connect" class="primary" type="button">Σύνδεση στο Cloud <span>→</span></button></div>
         <div id="unlock-section" hidden><label for="unlock-pass">Κωδικός ξεκλειδώματος</label><input id="unlock-pass" type="password" autocomplete="current-password" placeholder="Κωδικός συσκευής"><button id="unlock" class="primary" type="button">Ξεκλείδωμα <span>→</span></button><button class="linkish" id="use-new-token" type="button">Χρήση νέου GitHub token</button></div>
         <p class="login-note">Τα προσωπικά δεδομένα παραμένουν σε ιδιωτικό repository. Η δημόσια ιστοσελίδα περιλαμβάνει μόνο τον κώδικα προβολής, όχι τις θέσεις σου.</p>
       </div>
       <div class="login-art"><div class="art-grid"></div><div class="art-words"><p>ALWAYS CONNECTED</p><h2>YOUR ASSETS.<br><span>YOUR CONTROL.</span></h2><small>LIVE CLOUD SNAPSHOT · 24/7 ACCESS</small></div></div>
     </section>
   </div>
-  <script src="./advisor_intelligence.js?v=13.3.2" defer></script>
-  <script src="./app.js?v=13.3.2" defer></script>
+  <script src="./advisor_intelligence.js?v=14.4.0" defer></script>
+  <script src="./app.js?v=14.4.0" defer></script>
 </body>
 </html>
