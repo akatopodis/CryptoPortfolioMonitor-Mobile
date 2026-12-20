@@ -156,13 +156,13 @@ function buildMarketView(base,quotes,nowSeconds){
     const q=quotes[id];
     if(!q||typeof q!=='object')return {...c};
     const usd=q.usd,eur=q.eur,at=q.last_updated_at;
-    if(typeof usd!=='number'||typeof eur!=='number'||!Number.isFinite(usd)||!Number.isFinite(eur)||usd<=0||eur<=0||!Number.isFinite(at)||at>nowSeconds+300||nowSeconds-at>MARKET_MAX_AGE_SECONDS)return {...c};
+    if(typeof usd!=='number'||typeof eur!=='number'||!Number.isFinite(usd)||!Number.isFinite(eur)||usd<=0||eur<=0||!Number.isFinite(at)||at>nowSeconds+30||nowSeconds-at>MARKET_MAX_AGE_SECONDS)return {...c};
     const amount=Number(c.amount);
     if(!Number.isFinite(amount)||amount<0)return {...c};
     accepted++;
     const day=typeof q.usd_24h_change==='number'?q.usd_24h_change:NaN;
     return {...c,price_usd:usd,price_eur:eur,value_usd:amount*usd,value_eur:amount*eur,
-      day_pct:Number.isFinite(day)?day:c.day_pct,live_quote:true,quote_at:at};
+      day_pct:Number.isFinite(day)?day:null,live_quote:true,quote_at:at};
   });
   if(!accepted)throw Error('No current market quotes available');
   const missing=coins.filter(c=>!Number.isFinite(c.value_usd)||!Number.isFinite(c.value_eur)).map(c=>c.symbol);
@@ -270,10 +270,10 @@ async function mpOfflineRead(ctx){
   }catch(e){return null;}
 }
 function mpOfflineClear(){mpOfflineContext=null;mpOfflineLast=0;localStorage.removeItem(MP_OFFLINE_KEY);document.getElementById('mp-storage-status').textContent='';}
-async function beginSession(token,rememberPassword='',unlockPassword=''){
+async function beginSession(token,rememberPassword='',unlockPassword='',quickAccess=null){
   if(state.busy)return;
   state.busy=true;dom.connect.disabled=true;dom.unlock.disabled=true;clearError();setStatus('warn','Σύνδεση…');
-  let access=null;
+  let access=quickAccess;
   try{
     if(unlockPassword)access=await mpOfflineAccess(unlockPassword);
     let snapshot;
@@ -283,8 +283,8 @@ async function beginSession(token,rememberPassword='',unlockPassword=''){
     let costBasis=portfolio.basis,costBasisError='';
     if(!costBasis){try{costBasis=await getOptionalCostBasis(token);}catch(err){costBasisError=err.message||'Αδυναμία ανάγνωσης στοιχείων αγοράς';}}
     snapshot=overlayPrivateHoldings(snapshot,portfolio);
-    if(rememberPassword){mpOfflineClear();await storeEncryptedToken(token,rememberPassword);access=await mpOfflineAccess(rememberPassword);}
-    mpOfflineContext=access;mpOfflineLast=0;state.offline=false;state.token=token;if(access)sessionStorage.removeItem(SESSION_KEY);else sessionStorage.setItem(SESSION_KEY,token);
+    if(rememberPassword){VaultAccess?.clear();mpOfflineClear();await storeEncryptedToken(token,rememberPassword);access=await mpOfflineAccess(rememberPassword);}
+    dom.token.value='';dom['remember-pass'].value='';mpOfflineContext=access;mpOfflineLast=0;state.offline=false;state.token=token;sessionStorage.removeItem(SESSION_KEY);
     state.cloudSnapshot=snapshot;state.snapshot=snapshot;state.marketAt=0;state.marketError='';state.portfolioRevision=portfolio.revision;state.holdingsCheckedAt=Date.now();state.holdingsSyncError='';state.costBasis=costBasis;state.costBasisError=costBasisError;
     dom['login-screen'].hidden=true;dom.dashboard.hidden=false;dom['mobile-dock'].hidden=false;
     render();void mpOfflineSave(true);void refreshMarketPrices();
@@ -304,6 +304,7 @@ async function beginSession(token,rememberPassword='',unlockPassword=''){
 }
 function render(){
   const s=state.snapshot;if(!s)return;
+  window.cpmFeed?.();
   const isUSD=state.currency==='USD';
   dom['usd-btn'].classList.toggle('active',isUSD);dom['eur-btn'].classList.toggle('active',!isUSD);
   const ageMinutes=(Date.now()-Date.parse(s.updated_at))/60000;
@@ -429,7 +430,7 @@ function renderCoins(){
     allo.append(bar,div('allocation-label',fmtNum(c.weight_pct,1)+'%'));row.append(allo);desktop.append(row);row.addEventListener('click',()=>populatePosition(c.symbol));
     const card=div('mobile-coin');card.setAttribute('role','button');card.tabIndex=0;
     card.setAttribute('aria-label','Ανάλυση '+c.symbol);
-    const showCoin=()=>{populatePosition(c.symbol);dom['analysis-select'].value=c.symbol;renderInsights();document.getElementById('asset-intelligence').scrollIntoView({behavior:'smooth',block:'start'});};
+    const showCoin=()=>{window.cpmAnalysis?.();populatePosition(c.symbol);dom['analysis-select'].value=c.symbol;renderInsights();document.getElementById('asset-intelligence').scrollIntoView({behavior:'smooth',block:'start'});};
     card.addEventListener('click',showCoin);
     card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showCoin();}});
     const head=div('mobile-top');const left=div();left.append(div('ticker',c.symbol),div('mobile-amount',amount+' '+c.symbol));
@@ -542,7 +543,7 @@ async function refresh(){
     state.costBasis=basis;state.costBasisError=error;render();void mpOfflineSave(true);
     void refreshMarketPrices();
   }
-  catch(e){setStatus('fail','Σφάλμα Cloud');text('last-updated','Δεν ήταν δυνατή η νέα λήψη: '+e.message+' · Προβάλλονται οι τελευταίες τιμές');}
+  catch(e){state.holdingsSyncError='Cloud';window.cpmFeed?.();setStatus('fail','Σφάλμα Cloud');text('last-updated','Δεν ήταν δυνατή η νέα λήψη: '+e.message+' · Προβάλλονται οι τελευταίες τιμές');}
   finally{state.busy=false;dom.refresh.disabled=false;}
 }
 async function refreshPrivatePositions(){
@@ -786,14 +787,14 @@ document.querySelectorAll('[data-advisor-prompt]').forEach(btn=>btn.addEventList
 
 
 
-function logout(){mobileReset();mpOfflineClear();state.offline=false;document.getElementById('groq-key').value='';advisorClearConversation(false);historyKey=null;historySalt=null;document.getElementById('history-password').value='';document.getElementById('advisor-share').checked=false;draftRevision=null;state.portfolioRevision=null;for(const id of ['edit-symbol','edit-id','edit-amount','edit-cost'])document.getElementById(id).value='';sessionStorage.removeItem(SESSION_KEY);localStorage.removeItem(VAULT_KEY);state.token='';state.snapshot=null;state.cloudSnapshot=null;state.marketAt=0;state.lastMarketAttempt=0;state.marketRetryAt=0;state.marketError='';state.costBasis=null;dom.dashboard.hidden=true;dom['mobile-dock'].hidden=true;dom['login-screen'].hidden=false;dom.token.value='';dom['unlock-pass'].value='';dom['remember-pass'].value='';dom.remember.checked=false;dom['remember-pass-wrap'].hidden=true;dom['setup-section'].hidden=false;dom['unlock-section'].hidden=true;clearError();setStatus('','Αποσυνδεδεμένο');}
+function logout(){VaultAccess?.clear();mobileReset();mpOfflineClear();state.offline=false;document.getElementById('groq-key').value='';advisorClearConversation(false);historyKey=null;historySalt=null;document.getElementById('history-password').value='';document.getElementById('advisor-share').checked=false;draftRevision=null;state.portfolioRevision=null;for(const id of ['edit-symbol','edit-id','edit-amount','edit-cost'])document.getElementById(id).value='';sessionStorage.removeItem(SESSION_KEY);localStorage.removeItem(VAULT_KEY);state.token='';state.snapshot=null;state.cloudSnapshot=null;state.marketAt=0;state.lastMarketAttempt=0;state.marketRetryAt=0;state.marketError='';state.costBasis=null;dom.dashboard.hidden=true;dom['mobile-dock'].hidden=true;dom['login-screen'].hidden=false;dom.token.value='';dom['unlock-pass'].value='';dom['remember-pass'].value='';dom.remember.checked=false;dom['remember-pass-wrap'].hidden=true;dom['setup-section'].hidden=false;dom['unlock-section'].hidden=true;clearError();setStatus('','Αποσυνδεδεμένο');}
 dom.connect.addEventListener('click',()=>{const token=dom.token.value.trim();if(!token){showError('Συμπλήρωσε το GitHub token.');return;}const password=dom.remember.checked?dom['remember-pass'].value:'';if(dom.remember.checked&&password.length<8){showError('Ο κωδικός αποθήκευσης πρέπει να έχει τουλάχιστον 8 χαρακτήρες.');return;}beginSession(token,password);});
 dom.token.addEventListener('keydown',e=>{if(e.key==='Enter')dom.connect.click()});
 dom.remember.addEventListener('change',()=>dom['remember-pass-wrap'].hidden=!dom.remember.checked);
 dom.unlock.addEventListener('click',async()=>{try{clearError();const password=dom['unlock-pass'].value;const token=await unlockEncryptedToken(password);dom['unlock-pass'].value='';void beginSession(token,'',password);}catch(e){showError(e.message);}});
 dom['unlock-pass'].addEventListener('keydown',e=>{if(e.key==='Enter')dom.unlock.click()});
-dom['use-new-token'].addEventListener('click',()=>{mpOfflineClear();localStorage.removeItem(VAULT_KEY);dom['unlock-section'].hidden=true;dom['setup-section'].hidden=false;clearError();});
-dom.refresh.addEventListener('click',async()=>{await refresh();if(state.token)await refreshMarketPrices();});dom.lock.addEventListener('click',logout);
+dom['use-new-token'].addEventListener('click',()=>{VaultAccess?.clear();mpOfflineClear();localStorage.removeItem(VAULT_KEY);dom['unlock-section'].hidden=true;dom['setup-section'].hidden=false;clearError();});
+dom.refresh.addEventListener('click',async()=>{await refresh();if(state.token)await refreshMarketPrices();});
 dom['usd-btn'].addEventListener('click',()=>{state.currency='USD';state.selectedPoint=-1;render();});
 dom['eur-btn'].addEventListener('click',()=>{state.currency='EUR';state.selectedPoint=-1;render();});
 dom.search.addEventListener('input',renderCoins);dom.sort.addEventListener('change',renderCoins);
@@ -849,7 +850,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.tok
 setInterval(()=>{if(state.token&&!document.hidden)void refreshMarketPrices()},MARKET_INTERVAL_MS);
 setInterval(()=>{if(state.token&&!document.hidden)void refresh()},300000);
 setInterval(()=>{if(state.token&&!document.hidden)void refreshPrivatePositions()},HOLDINGS_INTERVAL_MS);
-if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+if('serviceWorker' in navigator&&location.hostname!=='appassets.androidplatform.net')window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 // Mobile PRO: public market requests never contain credentials or portfolio quantities.
 const mp=id=>document.getElementById('mp-'+id);
 const mobilePro={cache:new Map(),generation:0,queue:Promise.resolve(),retry:{},last:{},prices:new Map(),moves:new Map(),identity:'',loaded:false,drawKey:'',selected:'',timer:null,spot:new Map(),spotBusy:false,spotAt:0,spotSession:0,alert:null,visible:false,unsupported:new Map(),coinbaseUnsupported:new Map(),historyAt:0,historyBusy:false,zoom:1,chartBars:[],chartRect:null};
@@ -1008,8 +1009,8 @@ mp('alert-set').onclick=()=>{const price=mp('alert-price').valueAsNumber,symbol=
 function mpZoom(factor){mobilePro.zoom=Math.max(1,Math.min(16,mobilePro.zoom*factor));mobilePro.drawKey='';mpDraw();}
 mp('zoom-in').onclick=()=>mpZoom(1.5);mp('zoom-out').onclick=()=>mpZoom(1/1.5);mp('zoom-reset').onclick=()=>{mobilePro.zoom=1;mobilePro.drawKey='';mpDraw();};for(const id of ['chart-type','sma'])mp(id).onchange=()=>{mobilePro.drawKey='';mpDraw();};
 mp('chart').addEventListener('pointerdown',e=>{const r=mobilePro.chartRect;if(!r||!mobilePro.chartBars.length)return;const x=e.clientX-mp('chart').getBoundingClientRect().left;const i=Math.max(0,Math.min(mobilePro.chartBars.length-1,Math.floor((x-r.start)/r.dx)));const b=mobilePro.chartBars[i];mp('chart-detail').textContent=new Date(b.t*1000).toLocaleString('el-GR')+' · Άνοιγμα '+priceFmt(b.o,'USD')+' · Υψηλό '+priceFmt(b.h,'USD')+' · Χαμηλό '+priceFmt(b.l,'USD')+' · Κλείσιμο '+priceFmt(b.c,'USD');});
-const session=sessionStorage.getItem(SESSION_KEY);const saved=localStorage.getItem(VAULT_KEY);
-if(saved){sessionStorage.removeItem(SESSION_KEY);dom['setup-section'].hidden=true;dom['unlock-section'].hidden=false;}else if(session){beginSession(session);}
+sessionStorage.removeItem(SESSION_KEY);const saved=localStorage.getItem(VAULT_KEY);
+if(saved){sessionStorage.removeItem(SESSION_KEY);dom['setup-section'].hidden=true;dom['unlock-section'].hidden=false;}
 
 const positionStatus=document.getElementById('edit-status');
 let draftRevision=null;
@@ -1042,3 +1043,383 @@ document.getElementById('history-enable').addEventListener('click',async()=>{if(
 document.getElementById('history-forget').addEventListener('click',()=>{if(confirm('Να διαγραφεί η κρυπτογραφημένη μνήμη;'))advisorClearConversation(true);});
 document.getElementById('advisor-share').addEventListener('change',()=>{if(!document.getElementById('advisor-share').checked)advisorClearConversation(true);});
 document.getElementById('groq-key').addEventListener('change',()=>{if(advisorHistory.length&& !document.getElementById('advisor-share').checked){advisorHistory=[];void saveHistory();}});
+
+function startDesk(host){
+ const $=id=>document.getElementById('d-'+id),root=document.getElementById('desk');
+ const node=(name,cls,value)=>{const e=document.createElement(name);if(cls)e.className=cls;if(value!=null)e.textContent=value;return e};
+ const add=(e,...children)=>{e.append(...children);return e};
+ const button=(name,cb,cls='')=>{let b=node('button',cls,name);b.type='button';b.onclick=cb;return b};
+ const pair=(e,k,v,cls='')=>add(e,add(node('div','dpair'),node('span','',k),node('b',cls,v)));
+ const colors=['#67ead1','#91afff','#d4a0ff','#ffc67b','#64ccff','#f98f9e','#bce58b','#a1b1c6'];
+ const num=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('el-GR',{maximumFractionDigits:d,minimumFractionDigits:d}):'—';
+ const qty=n=>Number.isFinite(n)?n.toLocaleString('el-GR',{maximumSignificantDigits:10}):'—';
+ const money=(n,unit=currency)=>Number.isFinite(n)?(unit==='usd'?'$':'€')+num(n):'—';
+ const price=(n,unit=currency)=>n>0?(unit==='usd'?'$':'€')+(n<1?qty(+n.toPrecision(6)):num(n,n<10?4:2)):'—';
+ const percent=n=>Number.isFinite(n)?(n>0?'+':'')+num(n)+'%':'—';
+ const stamp=(n,full=false)=>Number.isFinite(n)&&n>0?new Date(n).toLocaleString('el-GR',{timeZone:'Europe/Athens',hour:'2-digit',minute:'2-digit',...(full?{day:'2-digit',month:'2-digit'}:{second:'2-digit'})}):'—';
+ const number=id=>{let val=$(id).value.trim().replace(',','.');return /^(?:\d+\.?\d*|\.\d+)$/.test(val)&&Number.isFinite(+val)?+val:NaN};
+ let currency='usd',page='home',days=7,watch=false,selected='',mode='buy',data=null,coins=[],active=[],total=0,partial=false,points=[],oldest=0,stale=true,lastShape='',hover=-1;
+ const icons=['M3 10L12 3 21 10V21H15V14H9V21H3Z','M3 17L10 10 14 14 21 5M14 5H21V12','M3 5H21M6 12H18M9 19H15M8 3V7M15 10V14M11 17V21','M12 2L15 9 22 12 15 15 12 22 9 15 2 12 9 9Z','M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z'];
+ function section(name){
+  page=name;
+  for(const id of ['home','plan','status','tools'])$(id).hidden=name!==id;
+  for(const b of $('nav').children)b.classList.toggle('on',b.dataset.tab===name||(b.dataset.tab==='tools'&&host.tools?.[name]&&name!=='market-pro'&&name!=='offline-advisor'));
+  host.show?.(name);window.scrollTo(0,0);draw();
+ }
+ const pages=host.tools?[['home','Αρχική',0],['market-pro','Αγορά',1],['plan','Σενάρια',2],['offline-advisor','Advisor',3],['tools','Μενού',4]]:[['home','Αρχική',0],['plan','Σενάρια',2],['status','Δεδομένα',4]];
+ for(const [key,name,i] of pages){
+   const b=button('',()=>section(key));b.dataset.tab=key;
+   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(svg.namespaceURI,'path');
+   svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','21');svg.setAttribute('height','21');path.setAttribute('d',icons[i]);svg.append(path);add(b,svg,name);$('nav').append(b);
+ }
+ for(const [id,title] of Object.entries({...host.tools,status:'Πηγές & εξαγωγή'}))$('links').append(button(title,()=>section(id)));
+ $('lock').hidden=!host.lock;$('lock').onclick=host.lock;
+ $('refresh').hidden=!host.refresh;
+ $('refresh').onclick=async()=>{const b=$('refresh');b.disabled=true;b.textContent='…';try{await host.refresh()}finally{b.disabled=false;b.textContent='↻'}};
+ $('currency').onclick=()=>{currency=currency==='usd'?'eur':'usd';$('currency').textContent=currency.toUpperCase();update(data)};
+ $('hide').onclick=()=>{let on=root.classList.toggle('mask');$('hide').setAttribute('aria-pressed',String(on));$('hide').setAttribute('aria-label',on?'Εμφάνιση στοιχείων':'Απόκρυψη στοιχείων')};
+ $('watch').onclick=()=>{watch=!watch;$('watch').classList.toggle('on',watch);rows()};
+ $('age').onclick=()=>section('status');$('search').oninput=rows;$('sort').onchange=rows;
+ for(const b of $('span').children)b.onclick=()=>{days=+b.dataset.days;for(const item of $('span').children)item.classList.toggle('on',item===b);draw()};
+ const val=c=>c[currency]*c.q,weight=c=>!partial&&total>0&&c.p?100*val(c)/total:null;
+ function inspect(c){watch=!c.q;$('watch').classList.toggle('on',watch);$('search').value='';selected=c.s;rows();$('rows').querySelector('.on')?.scrollIntoView({block:'center',behavior:'smooth'})}
+ function rows(){
+    let list=coins.filter(c=>(watch?!c.q:c.q>0)&&c.s.includes($('search').value.trim().toUpperCase()));
+    const sort=$('sort').value;
+    if(sort==='s')list.sort((a,b)=>a.s.localeCompare(b.s));
+    if(sort==='n'||sort==='p')list.sort((a,b)=>a.day==null?1:b.day==null?-1:(a.day-b.day)*(sort==='p'?-1:1));
+    const box=$('rows');box.replaceChildren();
+    if(!list.length)box.append(node('p','dnote',watch?'Δεν υπάρχουν αντίστοιχες καταχωρίσεις με μηδενική ποσότητα.':'Δεν βρέθηκε ενεργή θέση.'));
+    for(const c of list){
+     const isOpen=selected===c.s;
+     const b=button('',()=>{selected=isOpen?'':c.s;rows()},'drow'+(isOpen?' on':''));
+     b.setAttribute('aria-expanded',String(isOpen));
+     const logo=node('i','dlogo',c.s[0]);logo.style.color=c.color;
+     let label=add(node('span','dname'),logo,add(node('span','',c.s),node('small','dprivate',qty(c.q))));
+     let right=add(node('span','dprivate',c.p?money(val(c)):'—'),node('small','dphone',weight(c)!=null?num(weight(c),1)+'%':''));
+     const trend=c.day==null?'':c.day>=0?'pos':'neg';
+     let quote=add(node('span','',price(c[currency])),node('small','dphone '+trend,percent(c.day)));
+     if(!c.recent)quote.append(node('small','warn',c.p?'Ιστορική':'Χωρίς τιμή'));
+     add(b,label,quote,node('span','dpill '+trend,percent(c.day)),node('span','',weight(c)!=null?num(weight(c),1)+'%':'—'),right);box.append(b);
+     if(isOpen){
+       const info=node('div','dinfo');pair(info,'Τιμή USD / EUR',price(c.usd,'usd')+' / '+price(c.eur,'eur'));
+       pair(info,'Μέση τιμή αγοράς',price(c.cost,'usd'));pair(info,c.direct?'Ώρα τιμής':'Στιγμιότυπο',stamp(c.at,true));
+       pair(info,'Πηγή',c.source);
+       info.append(button('Προσομοίωση',()=>{setMode('buy');$('to').value=c.s;simulate();section('plan')}));
+       if(host.coin)info.append(button('Ανάλυση',()=>{section('asset-intelligence');host.coin(c.s)}));
+       box.append(info);
+     }
+    }
+ }
+ function canvas(id){
+   const a=$(id),w=a.clientWidth,h=a.clientHeight,s=Math.min(3,window.devicePixelRatio||1);
+   a.width=Math.round(w*s);a.height=Math.round(h*s);const ctx=a.getContext('2d');ctx.scale(s,s);return {ctx,w,h};
+ }
+ function draw(){
+   if(!data||page!=='home')return;
+   const {ctx,w,h}=canvas('chart');if(!w)return;
+   const end=Date.now(),cut=days?end-days*86400000:0;
+   let hist=new Map();
+   for(const a of data.history||[]){const t=Date.parse(a.at);if(t>=cut&&t<end+60000&&a[currency]!=null&&Number.isFinite(+a[currency])&&+a[currency]>=0)hist.set(t,+a[currency])}
+   points=[...hist].sort((a,b)=>a[0]-b[0]);$('tip').hidden=true;$('time').replaceChildren();
+   if(points.length<2){ctx.fillStyle='#b4c6de';ctx.textAlign='center';ctx.font='13px Segoe UI, sans-serif';ctx.fillText('Χρειάζονται δύο καταγραφές',w/2,h/2); }
+   else {
+    let lo=Infinity,hi=-Infinity;for(const a of points){lo=Math.min(lo,a[1]);hi=Math.max(hi,a[1])}
+    const first=points[0][0],last=points.at(-1)[0],X=t=>6+(w-12)*(t-first)/(last-first),Y=y=>lo===hi?h/2:12+(h-24)*(hi-y)/(hi-lo);
+    const color='#63ebce',g=ctx.createLinearGradient(0,0,0,h);g.addColorStop(0,'#52eac65c');g.addColorStop(1,'#52eac600');
+    ctx.strokeStyle='#ffffff13';for(let i=1;i<=3;i++){ctx.beginPath();ctx.moveTo(0,i*h/4);ctx.lineTo(w,i*h/4);ctx.stroke()}
+    ctx.beginPath();for(const [t,v] of points)ctx.lineTo(X(t),Y(v));ctx.strokeStyle=color;ctx.lineWidth=2;ctx.lineJoin='round';ctx.stroke();
+    ctx.lineTo(w-6,h);ctx.lineTo(6,h);ctx.closePath();ctx.fillStyle=g;ctx.fill();
+    const [t,v]=points[hover]||points.at(-1);ctx.fillStyle=color;ctx.beginPath();ctx.arc(X(t),Y(v),4,0,7);ctx.fill();
+    if(points[hover]){ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(X(t),0);ctx.lineTo(X(t),h);ctx.stroke();$('tip').hidden=false;$('tip').textContent=stamp(t,true)+'  ·  '+money(v)}
+    add($('time'),node('span','',stamp(first,true)),node('span','',stamp(last,true)));
+   }
+   const r=canvas('ring'),radius=r.w/2;let a=-Math.PI/2;
+   for(const c of partial||!total?[{color:'#2d4056'}]:active){
+     const b=a+(partial||!total?1:weight(c)/100)*Math.PI*2;
+     r.ctx.beginPath();r.ctx.arc(radius,radius,radius*.85,a,Math.max(a,b-.023));r.ctx.strokeStyle=c.color;r.ctx.lineWidth=radius*.22;r.ctx.stroke();a=b;
+   }
+ }
+ function pointer(e){
+   if(points.length<2)return;const rect=$('chart').getBoundingClientRect();
+   const t=points[0][0]+(e.clientX-rect.left-6)/(rect.width-12)*(points.at(-1)[0]-points[0][0]);
+   hover=points.reduce((best,p,i)=>Math.abs(p[0]-t)<Math.abs(points[best][0]-t)?i:best,0);draw()
+ }
+ $('chart').onpointermove=pointer;$('chart').onpointerdown=pointer;$('chart').onpointerleave=()=>{hover=-1;draw()};
+ window.addEventListener('resize',draw);
+ function quality(){
+    if(!data)return;
+    const now=Date.now();
+    for(const c of coins)c.recent=!!(c.p&&c.direct&&c.at>0&&now-c.at<300000&&c.at<=now+30000&&!data.offline);
+    const times=active.map(c=>c.at);oldest=Math.min(...times);
+    const skew=Math.max(...times)-oldest;
+    stale=!active.length||active.some(c=>!c.recent)||skew>120000;
+    $('age').textContent=data.demo?'ΔΕΙΓΜΑ':data.offline?'Εκτός σύνδεσης':partial?'Ελλιπείς τιμές':!active.length?'Χωρίς θέσεις':stale?'Έλεγχος τιμών':'● '+stamp(oldest);
+    $('age').classList.toggle('warn',stale);
+    const warning=data.demo?'Δοκιμαστικές τιμές και ποσότητες · καμία σύνδεση με λογαριασμό.':data.error||(!active.length?'Δεν υπάρχουν ενεργές θέσεις.':partial?'Λείπουν τιμές. Εμφανίζεται μόνο το γνωστό μέρος.':stale?'Ιστορικές ή ασύγχρονες ενδείξεις. Πάτησε την ένδειξη ώρας για λεπτομέρειες.':'');
+    $('message').hidden=!warning;$('message').textContent=warning;
+    $('stamps').replaceChildren();$('health').replaceChildren();
+    for(const c of coins)pair($('stamps'),c.s+' · '+c.source,c.p?stamp(c.at,true):'Χωρίς τιμή',c.recent?'pos':'warn');
+    pair($('health'),'Πρόσφατες ενεργές',active.filter(c=>c.recent).length+' / '+active.length);
+    pair($('health'),'Απόκλιση χρόνου',times.length&&active.every(c=>c.direct)&&Number.isFinite(skew)?num(skew/1000,0)+' δευτ.':'—');
+    pair($('health'),'Κάλυψη κόστους',active.filter(c=>c.cost>0).length+' / '+active.length);
+    pair($('health'),'Πηγή',data.source);pair($('health'),'Ενημέρωση',stamp(data.at,true));
+    pair($('health'),'Καταγραφές',(data.history||[]).length);
+ }
+ function setMode(name){
+   mode=name;const stress=name==='stress',buy=name==='buy';
+   for(const b of $('modes').children)b.classList.toggle('on',b.dataset.mode===mode);
+   for(const id of ['cash-box','rate-box','fixed-box','coinfee-box','preset'])$(id).hidden=stress;
+   $('stress-box').hidden=!stress;$('from-box').hidden=mode!=='swap';
+   $('unit').textContent=buy?'Προϋπολογισμός με τέλη · EUR':'Ποσοστό της θέσης (%)';
+   $('cash').value=buy?'10':'25';$('preset').replaceChildren();
+   for(const x of (buy?[10,20,50,100]:[10,25,50,100]))$('preset').append(button(x+(buy?' €':'%'),()=>{$('cash').value=x;simulate()}));
+   fillOptions();simulate()
+ }
+ function fillOptions(){
+    const a=$('from').value,b=$('to').value;
+    $('from').replaceChildren(...active.map(c=>new Option(c.s,c.s)));
+    if(active.some(c=>c.s===a))$('from').value=a;
+    const dest=coins.filter(c=>mode!=='swap'||c.s!==$('from').value);
+    $('to').replaceChildren(...dest.map(c=>new Option(c.s,c.s)));
+    if(mode==='stress')$('to').prepend(new Option('Όλες οι θέσεις','ALL_ASSETS'));
+    if(mode==='stress')$('to').value='ALL_ASSETS';
+    else if(dest.some(c=>c.s===b))$('to').value=b;
+ }
+ for(const b of $('modes').children)b.onclick=()=>setMode(b.dataset.mode);
+ $('from').onchange=()=>{fillOptions();simulate()};
+ $('slider').oninput=()=>{$('shock').value=$('slider').value;simulate()};
+ $('shock').oninput=()=>{$('slider').value=$('shock').value;simulate()};
+ for(const id of ['cash','rate','fixed','coinfee','to'])$(id).oninput=simulate;
+ $('reset').onclick=()=>{for(const id of ['rate','fixed','coinfee'])$(id).value='0';$('slider').value=$('shock').value='-20';setMode('buy')};
+ function simulate(){
+    let out=$('result'),projection=$('projection');out.replaceChildren();projection.replaceChildren();
+    const fail=msg=>{out.replaceChildren(node('p','dwarning',msg))};
+    const a=coins.find(c=>c.s===$('from').value),b=coins.find(c=>c.s===$('to').value);
+    let future=coins.map(c=>({...c})),q=0,net=0,fee=0;
+    if(partial)return fail('Η αποτίμηση είναι ελλιπής. Περίμενε πλήρεις τιμές.');
+    if(mode==='stress'){
+       const x=$('shock').valueAsNumber;
+       if(!Number.isFinite(x)||x< -100||x>100000)return fail('Επίλεξε μεταβολή από −100% έως 100.000%.');
+       for(const y of future)if(!b||y.s===b.s){y.usd*=1+x/100;y.eur*=1+x/100}
+    }else{
+       if(!b?.p||mode==='swap'&&!a?.p)return fail('Χρειάζονται έγκυρες τιμές για τα επιλεγμένα νομίσματα.');
+       const cash=number('cash'),rate=number('rate'),fixed=number('fixed'),withdraw=number('coinfee');
+       if(!(cash>0&&rate>=0&&rate<100&&fixed>=0&&withdraw>=0)||mode==='swap'&&cash>100)return fail('Έλεγξε ποσό και τέλη. Δεκτή η υποδιαστολή με κόμμα ή τελεία.');
+       const swap=mode==='swap',sold=swap?a.q*(cash/100):0;
+       const gross=swap?sold*a.usd:cash*b.usd/b.eur;
+       fee=gross*rate/100+fixed+withdraw*b.usd;net=gross-fee;
+       if(!(net>0&&Number.isFinite(net)))return fail('Το διαθέσιμο ποσό δεν καλύπτει τα τέλη.');
+       q=net/b.usd;
+       if(!Number.isFinite(q))return fail('Μη έγκυρη ποσότητα.');
+       if(swap)future.find(c=>c.s===a.s).q=Math.max(0,a.q-sold);
+       future.find(c=>c.s===b.s).q+=q;
+       add(out,node('strong','',qty(q)+' '+b.s),node('p','dmuted','Καθαρή προσθήκη'));
+       if(swap)pair(out,'Αφαίρεση '+a.s,qty(sold));
+       pair(out,'Τιμή αναφοράς',price(b.usd,'usd'));pair(out,'Νέο υπόλοιπο',qty(b.q+q)+' '+b.s);
+       pair(out,'Τέλη συνολικά',money(fee,'usd')+' · '+num(100*fee/gross)+'%',fee>5||fee/gross>.05?'warn':'');
+       if(!swap)pair(out,'Νέα μέση τιμή USD',(b.cost>0||!b.q)?price(((b.cost||0)*b.q+gross)/(b.q+q),'usd'):'Άγνωστη αρχική');
+       if(!b.recent&&!data.demo)out.append(node('p','dwarning','Ο προορισμός δεν έχει πρόσφατη τιμή.'));
+    }
+    const next=future.reduce((a,c)=>a+val(c),0);
+    if(!Number.isFinite(next))return fail('Εκτός ορίων υπολογισμού.');
+    if(mode==='stress')out.append(node('strong','',money(next)));
+    pair(out,'Χωρίς κίνηση',money(total));pair(out,'Μετά',money(next));
+    if(stale&&!data.demo)out.append(node('p','dwarning','Υποθετικό αποτέλεσμα με παλιές ή ασύγχρονες τιμές.'));
+    for(const y of future.sort((x,y)=>val(y)-val(x))){
+      const c=coins.find(x=>x.s===y.s);
+      if(!y.q&&!c.q)continue;
+      const after=next?val(y)*100/next:0;
+      pair(projection,y.s+' · '+money(val(y)),(total?num(weight(c))+'%':'—')+' → '+(next?num(after)+'%':'—'));
+      const bar=node('div','dbar'),fill=node('i');fill.style.width=after+'%';fill.style.background=y.color;add(projection,add(bar,fill))
+    }
+ }
+ function update(value){
+    if(!value)return;data=value;
+    coins=data.coins.filter(c=>/^[A-Z0-9._-]{1,20}$/.test(c.s)&&Number.isFinite(c.q)&&c.q>=0).map(c=>({...c,p:c.usd>0&&c.eur>0&&Number.isFinite(c.usd)&&Number.isFinite(c.eur)}));
+    for(const c of coins)if(!c.p){c.usd=0;c.eur=0;c.day=null}
+    coins.sort((a,b)=>val(b)-val(a));coins.forEach((c,i)=>c.color=colors[i%colors.length]);
+    active=coins.filter(c=>c.q>0);partial=active.some(c=>!c.p);total=active.reduce((a,c)=>a+val(c),0);
+    $('src').textContent=data.source;$('foot').textContent=data.demo?'DEMO':data.offline?'OFFLINE':'Αθήνα · '+stamp(data.at,true);
+    $('title').textContent=partial?'Γνωστή αξία':'Αξία χαρτοφυλακίου';$('total').textContent=money(total);
+    const alt=currency==='usd'?'eur':'usd';$('alt').textContent=money(active.reduce((s,c)=>s+c[alt]*c.q,0),alt);
+    const current=active.reduce((a,c)=>a+c.q*c.usd,0);
+    const then=active.reduce((a,c)=>a+c.q*c.usd/(1+c.day/100),0);
+    quality();
+    const daily=!partial&&then&&active.every(c=>Number.isFinite(c.day)&&c.day> -100)?100*(current/then-1):null;
+    $('day').textContent=percent(daily);$('day').className=daily==null?'':daily>=0?'pos':'neg';
+    $('top').textContent=!partial&&total?num(active.slice(0,3).reduce((a,c)=>a+weight(c),0),1)+'%':'—';
+    $('count').textContent=active.length+' ενεργές';$('watch').textContent='Λίστα ('+(coins.length-active.length)+')';
+    $('legend').replaceChildren();
+    for(const c of active){
+      const b=button('',()=>inspect(c)),label=node('span','',c.s),dot=node('i','','●');dot.style.color=c.color;
+      label.prepend(dot);add(b,label,node('b','',weight(c)!=null?num(weight(c),1)+'%':'—'));$('legend').append(b)
+    }
+    const shape=coins.map(c=>c.s+!!c.q).sort().join();
+    if(shape!==lastShape){lastShape=shape;fillOptions()}
+    rows();draw();simulate();
+ }
+ $('export').onclick=()=>{
+    if(!data||!confirm('Το CSV περιέχει τις ποσότητες και τις τιμές σου. Αποθήκευση στη συσκευή;'))return;
+    const csv=[['Symbol','Quantity','USD','EUR','24h USD %','Cost USD','Quote or snapshot UTC','Quote time confirmed'],...coins.map(c=>[c.s,c.q,c.usd||'',c.eur||'',c.day??'',c.cost||'',c.at?new Date(c.at).toISOString():'',c.direct?'yes':'no'])];
+    const url=URL.createObjectURL(new Blob(['\uFEFF'+csv.map(r=>r.map(v=>typeof v==='string'&&/^[=+@-]/.test(v)?"'"+v:v).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+    const a=node('a');a.href=url;a.download='Portfolio-'+new Date().toISOString().slice(0,10)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)
+ };
+ setMode('buy');section('home');
+ setInterval(()=>{if(data&&!document.hidden){quality();rows();simulate()}},15000);
+ return {update,section}
+}
+
+// Local vault unlock. Only the two derived AES keys are wrapped. No passwords in storage.
+const VaultAccess=typeof window.matchMedia!=='function'?null:(()=>{
+ const key='cpm.quick.v15', el=id=>document.getElementById(id);
+ let port=null,pending=false,ignore=false;
+ const native=location.hostname==='appassets.androidplatform.net';
+ const web=()=>!native&&window.isSecureContext&&window.PublicKeyCredential&&navigator.credentials;
+ const read=()=>{try{return JSON.parse(localStorage.getItem(key))}catch{return null}};
+ const vault=()=>JSON.parse(localStorage.getItem(VAULT_KEY)||'null');
+ function update(){
+   let b=read(),saved=null;try{saved=vault()}catch{} let supported=native?!!port:!!web();
+   const active=saved&&b&&b.tag===saved.salt;
+   el('quick-in').hidden=!active||!supported;
+   el('quick-setup').hidden=!!active||!supported;
+   el('quick-remove').hidden=!b;
+   el('quick-in').textContent=native?'Ξεκλείδωμα με βιομετρικά':'Ξεκλείδωμα με passkey';
+   el('quick-setup').textContent=native?'Ενεργοποίηση δαχτυλικού αποτυπώματος':'Ενεργοποίηση passkey';
+   el('quick-info').textContent=!supported?'Χρησιμοποίησε τον κωδικό της εφαρμογής.':active?
+     'Επιβεβαίωσε στη συσκευή ή χρησιμοποίησε τον κωδικό σου.':
+     'Για ενεργοποίηση, γράψε τον κωδικό ξεκλειδώματος και πάτησε το κουμπί. '+(native?'Απαιτούνται ισχυρά βιομετρικά.':'Χρειάζεται passkey με PRF. Το κινητό επιλέγει αποτύπωμα, πρόσωπο ή PIN.');
+ }
+ window.addEventListener('message',e=>{
+   if(native&&e.data==='cpm-local-v1'&&e.ports.length===1&&!port){port=e.ports[0];update();}
+ });
+ function call(message){
+   const channel=port;
+   return new Promise((ok,no)=>{
+     channel.onmessage=e=>{channel.onmessage=null;try{ok(e.data==='ok'?{}:JSON.parse(e.data))}catch{no(Error('device'))}};
+     channel.postMessage(JSON.stringify(message));
+   });
+ }
+ function clear(){localStorage.removeItem(key);if(port&&!pending)call({action:'clear'}).catch(()=>{});update()}
+ const random=n=>crypto.getRandomValues(new Uint8Array(n));
+ const b64=buf=>bytesB64(new Uint8Array(buf));
+ async function prf(b,enroll){
+   let secret;
+   const opts=()=>({challenge:random(32),timeout:90000,extensions:{prf:{eval:{first:b64Bytes(b.salt)}}}});
+   if(enroll){
+     const credential=await navigator.credentials.create({publicKey:{...opts(),
+       rp:{name:'Portfolio Monitor'},user:{id:random(32),name:'Portfolio Monitor',displayName:'Portfolio Monitor'},
+       pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
+       authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'preferred',userVerification:'required'},
+       attestation:'none'}});
+     const ext=credential.getClientExtensionResults().prf;
+     if(!ext?.enabled&&!ext?.results?.first)throw Error('prf');
+     b.id=b64(credential.rawId);secret=ext.results?.first;
+   }
+   if(!secret){
+     const cred=await navigator.credentials.get({publicKey:{...opts(),userVerification:'required',
+       allowCredentials:[{type:'public-key',id:b64Bytes(b.id)}]}});
+     secret=cred.getClientExtensionResults().prf?.results?.first;
+   }
+   if(!secret||secret.byteLength!==32)throw Error('prf');
+   return crypto.subtle.importKey('raw',secret,'AES-GCM',false,[enroll?'encrypt':'decrypt']);
+ }
+ async function material(pass,record){
+   const enc=new TextEncoder(),salt=b64Bytes(record.salt),suffix=enc.encode('CPM-offline-snapshot-v1');
+   const base=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveBits']);
+   const derive=s=>crypto.subtle.deriveBits({name:'PBKDF2',salt:s,iterations:210000,hash:'SHA-256'},base,256);
+   const pair=new Uint8Array(64);
+   pair.set(new Uint8Array(await derive(salt)));pair.set(new Uint8Array(await derive(new Uint8Array([...salt,...suffix]))),32);
+   return pair;
+ }
+ async function unlock(enroll){
+   if(pending||state.busy)return;
+   pending=true;clearError();
+   const ids=['quick-in','quick-setup','quick-remove','unlock','use-new-token'];
+   ids.forEach(id=>el(id).disabled=true);
+   let data;
+   try{
+     clearError();const v=vault(),b=enroll?{tag:v.salt,salt:b64(random(32)),iv:b64(random(12))}:read();
+     if(!b||b.tag!==v.salt)throw Error('vault');
+     const aad=new TextEncoder().encode(v.salt);
+     if(enroll){
+       const pass=el('unlock-pass').value;el('unlock-pass').value='';
+       await unlockEncryptedToken(pass);
+       data=await material(pass,v);
+       if(native)Object.assign(b,await call({action:'wrap',data:b64(data)}));
+       else b.data=b64(await crypto.subtle.encrypt({name:'AES-GCM',iv:b64Bytes(b.iv),additionalData:aad},await prf(b,true),data));
+       if(vault()?.salt!==v.salt)throw Error('vault');
+       localStorage.setItem(key,JSON.stringify(b));update();
+       el('quick-info').textContent='Έτοιμο. Πάτησε ξεκλείδωμα για είσοδο.';return;
+     }
+     if(native)data=b64Bytes((await call({action:'unwrap',iv:b.iv,data:b.data})).data);
+     else data=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64Bytes(b.iv),additionalData:aad},await prf(b,false),b64Bytes(b.data)));
+     if(data.length!==64||vault()?.salt!==v.salt)throw Error('vault');
+     const tokenKey=await crypto.subtle.importKey('raw',data.slice(0,32),'AES-GCM',false,['decrypt']);
+     const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64Bytes(v.iv)},tokenKey,b64Bytes(v.data));
+     const offline=await crypto.subtle.importKey('raw',data.slice(32),'AES-GCM',false,['encrypt','decrypt']);
+     el('unlock-pass').value='';
+     await beginSession(new TextDecoder().decode(plain),'','',{tag:v.salt,key:offline});
+   }catch(e){
+     showError(e.message==='prf'?'Η συσκευή δεν υποστηρίζει PRF. Χρησιμοποίησε τον κωδικό σου.':
+       e.message?.includes('Λανθασμένος')?e.message:'Η επιβεβαίωση δεν ολοκληρώθηκε. Μπορείς να μπεις με τον κωδικό σου.');
+   }finally{if(data)data.fill(0);pending=false;ids.forEach(id=>el(id).disabled=false)}
+ }
+ el('quick-in').onclick=()=>unlock(false);
+ el('quick-setup').onclick=()=>unlock(true);
+ el('quick-remove').onclick=()=>{if(confirm('Αφαίρεση γρήγορης εισόδου από αυτή την εφαρμογή; Ο κωδικός παραμένει ενεργός.'))clear()};
+ function lock(){
+   if(!state.token)return;
+   sessionStorage.removeItem(SESSION_KEY);
+   document.body.classList.add('vault-locked');location.reload();
+ }
+ el('lock').onclick=lock;
+ let hiddenAt=0;
+ document.addEventListener('visibilitychange',()=>{
+   if(!state.token)return;
+   if(document.hidden){hiddenAt=Date.now();document.body.classList.add('vault-curtain')}
+   else if(hiddenAt&&Date.now()-hiddenAt>=60000)lock();
+   else document.body.classList.remove('vault-curtain');
+ },true);
+ window.addEventListener('pageshow',e=>{if(e.persisted&&state.token)lock()});
+ update();
+ return {clear,update,lock}
+})();
+
+function attachMobile(){
+ const id=x=>document.getElementById(x);
+ const tools={'holdings':'Ποσότητες & επεξεργασία','asset-intelligence':'Ανάλυση θέσης',performance:'Ιστορικό αξίας','strategy-pro':'Εργαστήριο στρατηγικής',classic:'Κλασική προβολή & κόστος','market-pro':'Διαγράμματα αγοράς','offline-advisor':'AI Advisor'};
+ const app=startDesk({tools,lock:VaultAccess.lock,refresh:async()=>{await refresh();await refreshMarketPrices();feed()},
+   show(name){
+     const old=id('legacy');
+     old.hidden=!tools[name];old.dataset.view=name;
+     for(const el of old.children)el.classList.toggle('d-visible',el.id===name||name==='classic');
+     if(name==='performance'||name==='classic')requestAnimationFrame(drawChart);
+     if(name==='market-pro')requestAnimationFrame(()=>{mobilePro.drawKey='';mobileRender()});
+   },
+   coin(s){dom['analysis-select'].value=s;renderInsights()}
+ });
+ function feed(){
+    const snap=state.snapshot;if(!snap||dom.dashboard.hidden)return;
+    const at=Date.parse(snap.updated_at);
+    const offline=state.offline||!navigator.onLine;
+    app.update({at:state.holdingsCheckedAt||at,offline,source:offline?'Offline':'GitHub · CoinGecko',history:snap.history||[],
+      error:state.holdingsSyncError?'Δεν ανανεώθηκαν οι ποσότητες από το GitHub. Εμφανίζεται η τελευταία καταγραφή.':state.marketError?'Προσωρινά χωρίς νέα λήψη τιμών. Δες την ώρα ανά νόμισμα.':'',
+      coins:snap.coins.map(c=>({s:c.symbol,q:+c.amount,usd:c.price_usd,eur:c.price_eur,day:c.day_pct,
+       cost:state.costBasis?.cost_usd?.[c.symbol],direct:!!c.live_quote&&Number.isFinite(c.quote_at),
+       at:c.live_quote?c.quote_at*1000:at,source:c.live_quote?'CoinGecko':'GitHub'}))});
+    id('d-vault').textContent=localStorage.getItem(VAULT_KEY)?
+      'Η σύνδεση είναι αποθηκευμένη κρυπτογραφημένα. Για ρύθμιση γρήγορης εισόδου πάτησε το λουκέτο. Αυτόματο κλείδωμα μετά από ένα λεπτό στο παρασκήνιο.':
+      'Η σύνδεση είναι προσωρινή. Με κλείδωμα θα χρειαστείς ξανά token. Για γρήγορη είσοδο σύνδεσε τη συσκευή με κρυπτογραφημένη αποθήκευση.';
+ }
+ id('d-forget').onclick=()=>{if(confirm('Να αφαιρεθεί η αποθηκευμένη σύνδεση και το offline αντίγραφο από τη συσκευή;')){logout();location.reload()}};
+ if(location.hostname==='appassets.androidplatform.net')id('d-export').hidden=true;
+ id('legacy').addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(a&&tools[a.hash.slice(1)]){e.preventDefault();app.section(a.hash.slice(1))}});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&state.token)app.section('home')});
+ window.addEventListener('offline',feed);window.addEventListener('online',feed);
+ window.cpmAnalysis=()=>app.section('asset-intelligence');window.cpmHome=()=>app.section('home');
+ window.cpmFeed=feed;feed();
+}
+if(typeof window!=='undefined'&&typeof window.matchMedia==='function'&&document.getElementById('desk')){
+ attachMobile();
+}
