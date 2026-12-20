@@ -486,3 +486,28 @@ body.vault-locked .app-shell,body.vault-curtain .app-shell{visibility:hidden!imp
 #desk #d-purchase-scope{font-size:12px;color:#dce5f1}
 #desk #d-purchase-note{font-size:11px;line-height:1.4;margin:8px 0 0;color:#c3cddb}
 @media(max-width:385px){#desk #d-purchase-card{padding:10px}#desk #d-purchase-value{font-size:26px}#desk #d-purchase-pct{font-size:18px}}
+
+/* SMA25 scanner — compact, accessible cards without horizontal scrolling. */
+.sma-panel{min-width:0;margin:0 0 16px;border:1px solid #334155;border-radius:12px;padding:12px;background:#111b2c}
+.sma-panel>summary{cursor:pointer;font-size:1.04rem;font-weight:750;color:#63e4cd;padding:4px 0}
+.sma-panel p{font-size:.84rem;line-height:1.45;margin:8px 0}
+.sma-panel #sma-scan{width:100%;margin:5px 0 8px;min-height:44px}
+.sma-key,.sma-help{font-size:.82rem;color:#aab8cb;margin:9px 0}
+.sma-key summary,.sma-help summary{cursor:pointer}
+.sma-key input{width:100%;margin:7px 0;box-sizing:border-box}
+.sma-row{padding:10px 0;border-top:1px solid #334155;min-width:0}
+.sma-head,.sma-main{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px;min-width:0}
+.sma-head span{font-size:.83rem;color:#cbd5e1}
+.sma-main{margin:4px 0;color:#dce5f2}
+.sma-main strong{font-size:1.22rem;font-variant-numeric:tabular-nums}
+.sma-main span{font-size:.86rem;overflow-wrap:anywhere}
+.sma-row small{color:#aab8cb;font-size:.76rem;overflow-wrap:anywhere}
+.sma-level-1 .sma-main strong,.sma-level-1 .sma-head span{color:#facc15}
+.sma-level-2 .sma-main strong,.sma-level-2 .sma-head span{color:#fb923c}
+.sma-level-3 .sma-main strong,.sma-level-3 .sma-head span{color:#fb7185}
+.sma-missing .sma-head span{color:#9ca3af}
+.sma-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.sma-controls label{display:flex;align-items:center;gap:6px}
+.sma-controls input{width:auto}
+.sma-recommendation{font-weight:700;color:#9ce8d9;background:#152838;border:1px solid #334155;padding:9px;border-radius:8px}
+.sma-row .sma-reason{display:block;color:#b8c5d6;line-height:1.45;margin-top:5px}
