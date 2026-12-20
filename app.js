@@ -1101,33 +1101,40 @@ function guideEvaluate(symbol,row,target=null,quantity=null,cost=null,priority=f
  if(!row||now-row.at>300||now-row.at< -30)return null;
  const s=row.signal,f=row.guide_features||{},d=guideNum(row.deviation),r=guideNum(row.rsi),v=guideNum(row.volume),bounce=guideNum(s.bounce),btc=guideNum(s.btc_change),prev=guideNum(s.rsi_previous),w=guideNum(f.change7),macd=guideNum(f.macd_hist),price=row.price;
  target=guidePos(target);quantity=guideNum(quantity);cost=guidePos(cost);
- let score=0,coverage=0;const add=(x,weight,points)=>{if(x!==null){score+=points;coverage+=weight}};
- add(d,30,d<=-20?30:d<=-10?23:d<=0?13:4);
- add(r,15,r>=30&&r<=50?15:r<30?7:r<=65?6:1);
- add(bounce,15,bounce>=1&&r!==null&&prev!==null&&r>prev?15:bounce>=0?9:2);
- add(v,10,v>=1&&bounce!==null&&bounce>0?10:v>=.7?6:2);
- add(w,10,w>=0?10:w>=-8?6:1);
- add(macd,5,macd>0?5:1);
- add(btc,15,btc>=0?15:btc>-5?9:0);
+ let score=0,coverage=0;const components={};const add=(key,x,weight,points)=>{if(x!==null){score+=points;coverage+=weight;components[key]=points}};
+ add('Τιμή',d,30,d<=-20?30:d<=-10?23:d<=0?13:4);
+ add('RSI',r,15,r>=30&&r<=50?15:r<30?7:r<=65?6:1);
+ add('Ανάκαμψη',bounce,15,bounce>=1&&r!==null&&prev!==null&&r>prev?15:bounce>=0?9:2);
+ add('Όγκος',v,10,v>=1&&bounce!==null&&bounce>0?10:v>=.7?6:2);
+ add('Τάση 7ημ.',w,10,w>=0?10:w>=-8?6:1);
+ add('MACD',macd,5,macd>0?5:1);
+ add('BTC',btc,15,btc>=0?15:btc>-5?9:0);
  const gap=target?(price/target-1)*100:null,reached=gap!==null&&gap<=0,near=gap!==null&&gap<=8;
  const confirmed=(row.source||'').includes(' + '),risk=(btc!==null&&btc<=-5)||(w!==null&&w<=-15&&bounce!==null&&bounce<0)||(r!==null&&r>=75&&d!==null&&d>8);
  const stabilizing=bounce!==null&&bounce>=0&&r!==null&&prev!==null&&r>=prev;
- let grade,tier;
- if(risk){grade='Αυξημένος κίνδυνος';tier=0}
- else if(coverage<80||btc===null){grade='Ανεπαρκή στοιχεία';tier=1}
- else if(s.decision==='candidate'&&confirmed&&score>=65){grade='Ισχυρή τεχνική ένδειξη';tier=5}
- else if(score>=65&&stabilizing&&(reached||d<=-10)){grade=confirmed?'Εξέτασε μικρή αγορά':'Ενδιαφέρουσα τιμή · έλεγχος';tier=4}
- else if(reached||near||(d<=-10&&score>=40)){grade='Ενδιαφέρουσα τιμή';tier=3}
- else if(quantity!==null&&quantity>0){grade='Διατήρηση / αναμονή';tier=2}
- else {grade='Παρακολούθηση';tier=2}
+ const mixed=(row.source||'').includes(' / hist '),disagreement=row.verification==='disagreement',attractive=d!==null&&d<=-10;
+ const price_view=d===null?'Άγνωστη':d<=-20?'Έντονη έκπτωση έναντι SMA25':attractive?'Κάτω από SMA25':d<=5?'Κοντά στον SMA25':'Πάνω από SMA25';
+ const weak_volume=v===null||v<.7,ready=score>=65&&stabilizing&&!weak_volume&&(attractive||reached);
+ let grade,tier,timing;
+ if(risk){grade='Αυξημένος κίνδυνος';tier=0;timing='Αναμονή λόγω κινδύνου'}
+ else if(mixed){grade='Μικτές πηγές · αναμονή';tier=1;timing='Απαιτείται ενιαίο ιστορικό και τιμή'}
+ else if(disagreement){grade='Διαφωνία πηγών';tier=1;timing='Έλεγχος τιμής πριν από απόφαση'}
+ else if(coverage<80||btc===null){grade='Ανεπαρκή στοιχεία';tier=1;timing='Λείπουν βασικά δεδομένα'}
+ else if(confirmed&&s.decision==='candidate'&&score>=65){grade='Ισχυρή τεχνική ένδειξη';tier=5;timing='Εξέτασε αγορά μετά από έλεγχο κεφαλαίου και νέων'}
+ else if(ready&&confirmed){grade='Εξέτασε μικρή αγορά';tier=4;timing='Σταθεροποίηση και επαρκής όγκος · έλεγξε κεφάλαιο και νέα'}
+ else if(ready){grade='Ενδιαφέρουσα τιμή · έλεγχος';tier=3;timing='Απαιτείται δεύτερη ανεξάρτητη τιμή'}
+ else if(reached||near||(attractive&&score>=40)){grade='Παρακολούθηση · αναμονή';tier=3;timing='Περίμενε βελτίωση όγκου ή τάσης'}
+ else if(quantity!==null&&quantity>0){grade='Διατήρηση / αναμονή';tier=2;timing='Δεν υπάρχει επαρκής ένδειξη νέας εισόδου'}
+ else {grade='Παρακολούθηση';tier=2;timing='Δεν υπάρχει επαρκής ένδειξη εισόδου'}
  const pct=x=>x===null?'—':(x>=0?'+':'')+x.toFixed(1)+'%';
- const reasons=['Απόκλιση '+pct(d),'RSI '+(r===null?'—':r.toFixed(1)),'7ημ. '+pct(w),'BTC 24ωρο '+pct(btc)];
+ const reasons=['Απόκλιση '+pct(d),'RSI '+(r===null?'—':r.toFixed(1)),'όγκος '+(v===null?'—':v.toFixed(2)+'×'),'7ημ. '+pct(w),'BTC 24ωρο '+pct(btc)];
  if(target)reasons.push('στόχος USD '+target+' · '+(reached?'εντός':pct(gap)+' από στόχο'));
  if(quantity!==null)reasons.push('ποσότητα '+quantity);
  if(cost)reasons.push('μέση αγορά USD '+cost);
- reasons.push(confirmed?'δύο πηγές':'μία πηγή · επαλήθευση πριν από αγορά');
+ reasons.push((row.source||'').includes(' / hist ')?'ιστορικό άλλης πηγής · χωρίς σύγκριση όγκου':confirmed?'δύο πηγές':'μία πηγή · επαλήθευση πριν από αγορά');
+ reasons.push(disagreement?'ασυμφωνία ανεξάρτητων τιμών':timing);if(weak_volume)reasons.push('χαμηλός ή άγνωστος όγκος');
  if(risk)reasons.push('δυσμενής τάση/υπερθέρμανση');else if(!stabilizing)reasons.push('δεν επιβεβαιώνεται σταθεροποίηση');
- return {grade,tier,rank:score+(reached?8:near?4:0)+(priority?3:0),score,coverage,reason:reasons.join(' · '),features:f,confirmed,target,price};
+ return {grade,tier,rank:score+(reached?8:near?4:0)+(priority?3:0),score,coverage,reason:reasons.join(' · '),features:f,confirmed,target,price,price_view,timing,components};
 }
 
 function smaScore(history,quote,now,btcChange=null){
@@ -1183,48 +1190,51 @@ async function verifiedScan(items,request,cache,active,progress,stage=()=>{}){
    stage('Έλεγχος USD '+(rows.length+1)+'/'+items.length+' · '+symbol);context=symbol;const known=SMA_WATCH.some(([s,c])=>s===symbol&&id===c);
    let h=histories.get(id),q=quotes[id],source='CoinGecko';
    if(known&&(!h||!freshUSD(q))){
-     source='Coinbase';
-     h=await safe('CB',()=>history(id,'cb',async()=>{
-       const bars=(await cb(symbol,'candles?granularity=86400')).filter(x=>x.length===6&&+x[0]+86400<=Date.now()/1000);
-       const series=i=>bars.map(x=>[(+x[0]+86400)*1000,+x[i]]);
-       return {prices:series(4),total_volumes:series(5)};
-     }));
-     q=h?await safe('CB',()=>ticker(symbol)):null;
-     if(!h||!freshUSD(q)){
-       source='Kraken';
-       const kr=path=>request('https://api.kraken.com/0/public/'+path+'pair='+(symbol==='BTC'?'XBT':symbol)+'USD','Kraken');
-       h=await safe('Kraken',()=>history(id,'kr',async()=>{
-         const bars=Object.values((await kr('OHLC?interval=1440&')).result).find(Array.isArray).slice(0,-1).filter(x=>x.length===8&&+x[7]>0);
+     let ph=h?[h,'CoinGecko']:null,pq=freshUSD(q)?[q,'CoinGecko']:null,matched=false;
+     const kr=path=>request('https://api.kraken.com/0/public/'+path+'pair='+(symbol==='BTC'?'XBT':symbol)+'USD','Kraken');
+     const venues=symbol==='KAS'?['Kraken','Coinbase']:['Coinbase','Kraken'];
+     for(const venue of venues){
+       const hh=await safe(venue,()=>history(id,venue==='Kraken'?'kr':'cb',async()=>{
+         const bars=venue==='Kraken'?Object.values((await kr('OHLC?interval=1440&')).result).find(Array.isArray).slice(0,-1).filter(x=>x.length===8&&+x[7]>0):(await cb(symbol,'candles?granularity=86400')).filter(x=>x.length===6&&+x[0]+86400<=Date.now()/1000);
          const series=i=>bars.map(x=>[(+x[0]+86400)*1000,+x[i]]);
-         return {prices:series(4),total_volumes:series(6)};
+         return {prices:series(4),total_volumes:series(venue==='Kraken'?6:5)};
        }));
-       q=h?await safe('Kraken',async()=>{
+       const qq=await safe(venue,async()=>{
+         if(venue==='Coinbase')return ticker(symbol);
          const trade=Object.values((await kr('Trades?count=1&')).result).find(Array.isArray).at(-1);
-         const vol=await safe('Kraken',async()=>+Object.values((await kr('Ticker?')).result)[0].v[1]);
-         return {usd:+trade[0],last_updated_at:+trade[2],usd_24h_vol:vol};
-       }):null;
+         return {usd:+trade[0],last_updated_at:+trade[2]};
+       });
+       if(hh&&!ph)ph=[hh,venue];if(freshUSD(qq)&&!pq)pq=[qq,venue];
+       if(hh&&freshUSD(qq)){h=hh;q=qq;source=venue;matched=true;
+         if(venue==='Kraken')q.usd_24h_vol=await safe(venue,async()=>+Object.values((await kr('Ticker?')).result)[0].v[1]);
+         break;
+       }
      }
+     if(!matched){h=ph?.[0];q=pq?.[0];if(ph&&pq){q={...q,usd_24h_vol:null};source=pq[1]+' / hist '+ph[1];}}
    }
    const now=Date.now()/1000;
    const [row,error]=smaScore(h,q,now,freshUSD(btc)&&btc.usd_24h_change>=-100?btc.usd_24h_change:null);
    if(row){
      row.source=source;
-     const g=guideEvaluate(symbol,row,GUIDE_DEFAULT[symbol]);
-     if(row.signal.decision==='candidate'||g?.tier===4){
-       let second=source!=='CoinGecko'?'CoinGecko':'Coinbase';
-       let other=source!=='CoinGecko'?quotes[id]:known?await safe('CB',()=>ticker(symbol)):null;
-       if(!freshUSD(other)&&known&&source!=='Kraken'){
-         second='Kraken';
-         other=await safe('Kraken',async()=>{
-           const data=await request('https://api.kraken.com/0/public/Trades?pair='+(symbol==='BTC'?'XBT':symbol)+'USD&count=1','Kraken');
-           const trade=Object.values(data.result).find(Array.isArray).at(-1);
-           return {usd:+trade[0],last_updated_at:+trade[2]};
-         });
+     if(source.includes(' / hist ')){row.verification='mixed';row.signal.decision='wait';row.signal.failed.push('Μικτές πηγές ιστορικού / τιμής');}
+     else if(known){
+       const kr=async()=>{const data=await request('https://api.kraken.com/0/public/Trades?pair='+(symbol==='BTC'?'XBT':symbol)+'USD&count=1','Kraken');const trade=Object.values(data.result).find(Array.isArray).at(-1);return {usd:+trade[0],last_updated_at:+trade[2]}};
+       const checks=[['CoinGecko',()=>quotes[id]],['Coinbase',()=>ticker(symbol)],['Kraken',kr]];
+       if(symbol==='KAS')[checks[1],checks[2]]=[checks[2],checks[1]];
+       row.verification='unavailable';
+       for(const [second,fn] of checks){
+         if(second===source)continue;
+         const other=await safe(second,fn);
+         if(!freshUSD(other)||Math.abs(other.last_updated_at-row.at)>120)continue;
+         if(Math.abs(other.usd/row.price-1)>.015){row.verification='disagreement';diagnostics.add(symbol+' / '+source+' vs '+second+' απόκλιση τιμών >1,5%');break}
+         row.source+=' + '+second;row.verification='confirmed';row.at=Math.min(row.at,other.last_updated_at,freshUSD(btc)?btc.last_updated_at:row.at);break;
        }
-       if(!freshUSD(other)||Math.abs(other.last_updated_at-row.at)>120||Math.abs(other.usd/row.price-1)>.015){
+       if(row.verification!=='confirmed'){
          if(row.signal.decision==='candidate'){row.signal.decision='wait';row.signal.failed.push('δεύτερη τιμή USD εντός 1,5% και 120″');}
-       }else{row.source+=' + '+second;row.at=Math.min(row.at,other.last_updated_at,btc.last_updated_at)}
+         diagnostics.add(symbol+' / χωρίς δεύτερη σύγχρονη συμβατή τιμή');
+       }
      }
+
    }
    rows.push({symbol,row,error,day:smaEnd(now)});
  }
@@ -1332,7 +1342,9 @@ function guideText(symbol,g){
  const f=g.features,fmt=(key,pct=false)=>guideNum(f[key])===null?'—':Number(f[key]).toPrecision(4)+(pct?'%':'');
  const b=guidePos(smaEl('guide-budget')?.value),fxCoin=state.snapshot?.coins?.find(c=>c.live_quote&&Number.isFinite(c.quote_at)&&Date.now()/1000-c.quote_at<=300&&Date.now()/1000-c.quote_at>=-30&&guidePos(c.price_usd)&&guidePos(c.price_eur)),x=guidePos(smaEl('guide-fx')?.value)||(fxCoin?fxCoin.price_usd/fxCoin.price_eur:null),fee=guideNum(smaEl('guide-fee')?.value),available=smaEl('guide-cash')?.checked;
  return [
-  g.grade+' · βαθμός '+g.score+'/100 · κάλυψη '+g.coverage+'%',
+  g.grade+' · τεχνικός βαθμός '+g.score+'/100 · κάλυψη '+g.coverage+'%',
+  'Τιμή: '+g.price_view+' · Χρονισμός: '+g.timing,
+  'Μόρια: '+Object.entries(g.components).map(([k,v])=>k+' '+v).join(' · ')+' (τεχνικός δείκτης, όχι πιθανότητα κέρδους)',
   g.reason,
   '24ωρο '+fmt('change24',true)+' · 7ημ. '+fmt('change7',true)+' · 30ημ. '+fmt('change30',true)+' · 90ημ. '+fmt('change90',true),
   'SMA50 USD '+fmt('sma50')+' · SMA200 USD '+fmt('sma200')+' · MACD histogram/τιμή '+fmt('macd_hist',true),
@@ -1400,7 +1412,7 @@ function smaRender(rows,reason,notify=true){
     const item=document.createElement('div');item.className='sma-row '+(r?'sma-level-'+r.level:'sma-missing');
     const head=document.createElement('div');head.className='sma-head';
     const name=document.createElement('strong');name.textContent=symbol+((r||old)?' · '+(r||old).source:'');
-    const status=document.createElement('span');status.textContent=r?(guides.get(symbol)?.grade+' · '+guides.get(symbol)?.score):error;
+    const status=document.createElement('span');status.textContent=r?(guides.get(symbol)?.grade+' · '+guides.get(symbol)?.score+'/100'):error;
     head.append(name,status);item.append(head);
     if(old){
       status.textContent='Προηγούμενη · χωρίς σήμα';
@@ -1422,9 +1434,9 @@ function smaRender(rows,reason,notify=true){
     frag.append(item);
   }
   body.replaceChildren(frag);
-  const candidates=rows.filter(x=>x.row?.signal.decision==='candidate');
+  const candidates=rows.filter(x=>x.row?.signal.decision==='candidate'&&(guides.get(x.symbol)?.tier||0)>=4);
   const top=rows.find(x=>guides.get(x.symbol)?.tier>=2);
-  smaSetSummary(candidates.length?'Εξέτασε αγορά · '+candidates.map(x=>x.symbol).join(', ')+' · Έλεγξε διαθέσιμα και νέα.':top?'Πρώτη επιλογή για έρευνα · '+top.symbol+' · '+guides.get(top.symbol).grade:'Ανεπαρκή δεδομένα · καμία πρόταση.');
+  smaSetSummary(candidates.length?'Εξέτασε αγορά · '+candidates.map(x=>x.symbol).join(', ')+' · Έλεγξε διαθέσιμα και νέα.':top?'Προτεραιότητα παρακολούθησης · '+top.symbol+' · '+guides.get(top.symbol).grade:'Ανεπαρκή δεδομένα · καμία πρόταση.');
   guideRefresh();
   if(notify)void smaMaybeNotify(candidates);
   smaEl('status').textContent='Έγκυρες '+valid+'/'+rows.length+' · USD · ισχύς 5 λεπτά · Με δεύτερη επιβεβαίωση '+rows.filter(x=>x.row?.source?.includes(' + ')).length;
