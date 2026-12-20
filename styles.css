@@ -471,3 +471,18 @@ body.vault-locked .app-shell,body.vault-curtain .app-shell{visibility:hidden!imp
 #desk .dpl.neg{color:#ff8799}#desk .dpl.pos{color:#63ebce}
 #desk.mask #d-purchase-details .dprivate{filter:blur(8px)}
 #desk.no-purchase + #legacy .finance-panel,#desk.no-purchase + #legacy #total-change,#desk.no-purchase + #legacy .mobile-finance{display:none!important}
+
+/* 16.0.2: purchase P/L is a primary KPI, not a footnote under the chart. */
+#desk #d-purchase-card{--pnl:#dce7f8;background:#172235;border:1px solid #354760;margin:13px 0 11px;padding:14px 15px;box-shadow:none;border-radius:14px;}
+#desk #d-purchase-card.purchase-negative{--pnl:#ff95a7;background:#341e2b;border-color:#a64d62}
+#desk #d-purchase-card.purchase-positive{--pnl:#69eccb;background:#16332d;border-color:#3a937a}
+#desk #d-purchase-card h2{color:var(--pnl);font-size:clamp(13px,2.1vw,17px);line-height:1.25}
+#desk #d-purchase-toggle{font-size:12px;padding:5px 8px;min-height:32px;flex-shrink:0}
+#desk #d-purchase-value,#desk #d-purchase-pct,#desk #d-purchase-eur{color:var(--pnl);background:transparent;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+#desk #d-purchase-value{font-size:clamp(26px,5vw,39px);line-height:1.12}
+#desk #d-purchase-pct{font-size:clamp(19px,3.8vw,28px);line-height:1.15}
+#desk #d-purchase-eur{font-size:clamp(19px,3.4vw,25px)}
+#desk #d-purchase-details>.dline{gap:7px;align-items:center;margin-top:8px;justify-content:space-between}
+#desk #d-purchase-scope{font-size:12px;color:#dce5f1}
+#desk #d-purchase-note{font-size:11px;line-height:1.4;margin:8px 0 0;color:#c3cddb}
+@media(max-width:385px){#desk #d-purchase-card{padding:10px}#desk #d-purchase-value{font-size:26px}#desk #d-purchase-pct{font-size:18px}}

@@ -1297,9 +1297,14 @@ function startDesk(host){
    $('purchase-toggle').setAttribute('aria-expanded',String(showPurchase));
    root.classList.toggle('no-purchase',!showPurchase);
    const usable=r.covered>0&&r.percent!==null;
+   const card=$('purchase-card'),negative=showPurchase&&usable&&r.usd<0,positive=showPurchase&&usable&&r.usd>0;
+   card.classList.toggle('purchase-negative',negative);
+   card.classList.toggle('purchase-positive',positive);
+   $('purchase-heading').textContent=negative?'Ζημία από αγορά':positive?'Κέρδος από αγορά':'Κέρδος / ζημία από αγορά';
    $('purchase-value').textContent=usable?signed(r.usd,'usd'):'—';
    $('purchase-value').className='dprivate '+tone(r.usd);
    $('purchase-eur').textContent=usable?signed(r.eur,'eur'):'—';
+   $('purchase-eur').className='dprivate '+tone(r.usd);
    $('purchase-pct').textContent=usable?percent(r.percent)+' (USD)':'—';
    $('purchase-pct').className='dprivate '+tone(r.usd);
    $('purchase-invested').textContent=usable?money(r.invested,'usd'):'—';

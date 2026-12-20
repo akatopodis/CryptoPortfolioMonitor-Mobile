@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png">
   <link rel="apple-touch-icon" href="./assets/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=16.0.1">
+  <link rel="stylesheet" href="./styles.css?v=16.0.2">
   <title>Crypto Portfolio — Cloud</title>
 </head>
 <body>
@@ -18,7 +18,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="mark">CP</div>
-        <div><strong>CRYPTO <span>PORTFOLIO</span></strong><small>MOBILE PRO · V16.0.1</small></div>
+        <div><strong>CRYPTO <span>PORTFOLIO</span></strong><small>MOBILE PRO · V16.0.2</small></div>
       </div>
       <div class="top-actions"><span class="top-status" id="status"><i></i> Αποσυνδεδεμένο</span><button id="refresh" class="icon-btn" type="button" aria-label="Ανανέωση τιμών" title="Ανανέωση τιμών"><span aria-hidden="true">↻</span></button><button id="lock" class="icon-btn" type="button" title="Έξοδος" aria-label="Έξοδος"><span aria-hidden="true">⏻</span></button></div>
     </header>
@@ -33,6 +33,11 @@
 <div class="dline"><span class="dcap" id="d-title">Αξία χαρτοφυλακίου</span><button class="dtag" id="d-age" data-go="status">—</button></div>
 <div class="dline"><strong id="d-total" class="dprivate">—</strong><b id="d-day">—</b></div>
 <div class="dline dmuted"><span class="dprivate" id="d-alt">—</span><span>24ωρο · USD</span></div>
+<section class="dcard dlist" id="d-purchase-card"><div class="dline"><h2 id="d-purchase-heading">Κέρδος / ζημία από αγορά</h2><button id="d-purchase-toggle" type="button" aria-expanded="true">Απόκρυψη</button></div>
+<div id="d-purchase-details"><div class="dline"><strong id="d-purchase-value" class="dprivate">—</strong><b id="d-purchase-pct" class="dprivate">—</b></div>
+<div class="dline dmuted"><span class="dprivate" id="d-purchase-eur">—</span><span id="d-purchase-scope">—</span></div>
+<div class="dline dmuted"><span>Κόστος καλυπτόμενων θέσεων</span><b id="d-purchase-invested" class="dprivate">—</b></div>
+<p class="dnote" id="d-purchase-note"></p></div></section>
 <div class="dplot"><canvas aria-label="Ιστορική αξία χαρτοφυλακίου" id="d-chart"></canvas><output id="d-tip" hidden></output></div>
 <div id="d-time" class="dline dmuted"></div>
 <div class="dseg" id="d-span"><button data-days="1">24Ω</button><button data-days="7" class="on">7Η</button><button data-days="30">30Η</button><button data-days="90">90Η</button><button data-days="0">Όλα</button></div>
@@ -42,11 +47,7 @@
 <div class="dring"><canvas id="d-ring" aria-label="Κατανομή θέσεων"></canvas><div><strong id="d-top">—</strong><small>Πρώτες 3</small></div></div>
 <div id="d-legend"></div>
 </section></div>
-<section class="dcard dlist" id="d-purchase-card"><div class="dline"><h2>Κέρδος / ζημία από αγορά</h2><button id="d-purchase-toggle" type="button" aria-expanded="true">Απόκρυψη</button></div>
-<div id="d-purchase-details"><div class="dline"><strong id="d-purchase-value" class="dprivate">—</strong><b id="d-purchase-pct" class="dprivate">—</b></div>
-<div class="dline dmuted"><span class="dprivate" id="d-purchase-eur">—</span><span id="d-purchase-scope">—</span></div>
-<div class="dline dmuted"><span>Κόστος καλυπτόμενων θέσεων</span><b id="d-purchase-invested" class="dprivate">—</b></div>
-<p class="dnote" id="d-purchase-note"></p></div></section>
+
 <section class="dcard dlist"><div class="dline"><h2>Θέσεις</h2><select id="d-sort" aria-label="Ταξινόμηση"><option value="v">Κατά αξία</option><option value="p">Άνοδος 24ωρου</option><option value="n">Πτώση 24ώρου</option><option value="s">Αλφαβητικά</option></select></div>
 <div class="dfilters"><input type="search" id="d-search" placeholder="Αναζήτηση νομίσματος" aria-label="Αναζήτηση"><button id="d-watch">Παρακολούθηση</button></div>
 <div class="drow dcols"><span>Νόμισμα</span><span>Τιμή</span><span>24ωρο $</span><span>Βάρος</span><span>Αξία</span></div>
@@ -71,7 +72,7 @@
 </div><section class="dcard dlist"><h2>Νέα κατανομή</h2><div id="d-projection"></div></section></div>
 <div id="d-status" hidden><h1>Ποιότητα δεδομένων</h1><div class="dgrid"><section class="dcard"><h2>Τιμές ανά νόμισμα</h2><div id="d-stamps"></div></section><section class="dcard"><h2>Συγχρονισμός</h2><div id="d-health"></div><p class="dnote">Ώρα Ελλάδας. Ως πρόσφατες επισημαίνονται τιμές έως 5 λεπτών με απόκλιση έως 2 λεπτών μεταξύ τους. Η ώρα του snapshot αφορά τη λήψη του αρχείου και δεν πιστοποιεί την ώρα της αγοράς.</p><button id="d-export">Εξαγωγή CSV</button></section></div></div>
 <div id="d-tools" hidden><h1>Εργαλεία</h1><div class="dtools" id="d-links"></div><div id="d-security" class="dcard"><h2>Ασφάλεια συσκευής</h2><p id="d-vault" class="dnote"></p><button id="d-forget">Έξοδος και διαγραφή τοπικής σύνδεσης</button></div></div>
-<div class="dfoot">PORTFOLIO PRO &nbsp; / &nbsp; 16.0.1 &nbsp; · &nbsp; <span id="d-foot"></span></div>
+<div class="dfoot">PORTFOLIO PRO &nbsp; / &nbsp; 16.0.2 &nbsp; · &nbsp; <span id="d-foot"></span></div>
 <nav id="d-nav" aria-label="Πλοήγηση"></nav>
 </div>
 <div id="legacy" hidden>
@@ -188,7 +189,7 @@
 
     <section id="login-screen" class="login-screen">
       <div class="login-card">
-        <div class="login-mark">CP</div><p class="eyebrow">PORTFOLIO PRO  /  16.0.1</p><h1>Ιδιωτική σύνδεση</h1><p class="login-intro">Σύνδεση με το ιδιωτικό GitHub. Για γρήγορη είσοδο, αποθήκευσε το κλειδί κρυπτογραφημένα και πάτησε το λουκέτο μετά τη σύνδεση.</p>
+        <div class="login-mark">CP</div><p class="eyebrow">PORTFOLIO PRO  /  16.0.2</p><h1>Ιδιωτική σύνδεση</h1><p class="login-intro">Σύνδεση με το ιδιωτικό GitHub. Για γρήγορη είσοδο, αποθήκευσε το κλειδί κρυπτογραφημένα και πάτησε το λουκέτο μετά τη σύνδεση.</p>
         <div id="login-error" class="login-error" hidden></div>
         <div id="setup-section"><label for="token">GitHub token <small>(Contents Read για προβολή · Write μόνο για επεξεργασία)</small></label><input id="token" type="password" spellcheck="false" autocomplete="off" placeholder="github_pat_…"><label class="checkline"><input type="checkbox" id="remember"> Κρυπτογραφημένη αποθήκευση κλειδιού και τελευταίου χαρτοφυλακίου σε αυτή τη συσκευή</label><div id="remember-pass-wrap" hidden><label for="remember-pass">Κωδικός ξεκλειδώματος (8+ χαρακτήρες)</label><input id="remember-pass" type="password" autocomplete="new-password" placeholder="Προσωπικός κωδικός"></div><button id="connect" class="primary" type="button">Σύνδεση <span>→</span></button></div>
         <div id="unlock-section" hidden><button type="button" class="quick" id="quick-in" hidden></button><label for="unlock-pass">Κωδικός ξεκλειδώματος</label><input id="unlock-pass" type="password" autocomplete="current-password" placeholder="Κωδικός εφαρμογής"><button id="unlock" class="primary" type="button">Ξεκλείδωμα <span>→</span></button><p id="quick-info"></p><button class="quick" type="button" id="quick-setup" hidden></button><button type="button" class="quick" id="quick-remove" hidden>Αφαίρεση γρήγορης εισόδου</button><button class="linkish" id="use-new-token" type="button">Χρήση νέου GitHub token</button></div>
@@ -197,7 +198,7 @@
       <div class="login-art"><div class="art-grid"></div><div class="art-words"><p>ALWAYS CONNECTED</p><h2>YOUR ASSETS.<br><span>YOUR CONTROL.</span></h2><small>LIVE CLOUD SNAPSHOT · 24/7 ACCESS</small></div></div>
     </section>
   </div>
-  <script src="./advisor_intelligence.js?v=16.0.1" defer></script>
-  <script src="./app.js?v=16.0.1" defer></script>
+  <script src="./advisor_intelligence.js?v=16.0.2" defer></script>
+  <script src="./app.js?v=16.0.2" defer></script>
 </body>
 </html>
