@@ -1098,8 +1098,8 @@ function guideFeatures(prices,p,q){
  return {sma50:moving(50),sma200:moving(200),change7:change(7),change30:change(30),change90:change(90),change24:guideNum(q.usd_24h_change),macd_hist:macd,low30:Math.min(...win),high30:Math.max(...win),volatility:daily.length>=20?Math.sqrt(smaMean(daily.map(x=>(x-smaMean(daily))**2))):null,market_cap:guidePos(q.usd_market_cap)};
 }
 function guideEvaluate(symbol,row,target=null,quantity=null,cost=null,priority=false,now=Date.now()/1000){
- if(!row||now-row.at>300||now-row.at< -30)return null;
- const s=row.signal,f=row.guide_features||{},d=guideNum(row.deviation),r=guideNum(row.rsi),v=guideNum(row.volume),bounce=guideNum(s.bounce),btc=guideNum(s.btc_change),prev=guideNum(s.rsi_previous),w=guideNum(f.change7),macd=guideNum(f.macd_hist),price=row.price;
+ if(!row||!smaNum(row.at)||now-row.at>300||now-row.at< -30)return null;
+ const s=row.signal,f=row.guide_features||{},d=guideNum(row.deviation),r=guideNum(row.rsi),v=guideNum(row.volume),bounce=guideNum(s.bounce),btc=row.btc_at!==undefined&&(!smaNum(row.btc_at)||now-row.btc_at>300||now-row.btc_at< -30)?null:guideNum(s.btc_change),prev=guideNum(s.rsi_previous),w=guideNum(f.change7),macd=guideNum(f.macd_hist),price=row.price;
  target=guidePos(target);quantity=guideNum(quantity);cost=guidePos(cost);
  let score=0,coverage=0;const components={};const add=(key,x,weight,points)=>{if(x!==null){score+=points;coverage+=weight;components[key]=points}};
  add('Τιμή',d,30,d<=-20?30:d<=-10?23:d<=0?13:4);
@@ -1165,7 +1165,7 @@ async function verifiedScan(items,request,cache,active,progress,stage=()=>{}){
    const usable=h=>h&&smaContiguous(smaDaily(h.prices,now),end).length>=25;
    let h=cache.get(key);
    if(usable(h))return h;
-   try{h=JSON.parse(localStorage.getItem('cpm7-'+key));if(usable(h))return h}catch{}
+   try{h=JSON.parse(localStorage.getItem('cpm7-'+key));if(usable(h)){cache.set(key,h);return h}}catch{}
    h=await load();if(!usable(h))throw Error('history');
    if(!active())throw Error('cancel');
    cache.set(key,h);try{localStorage.setItem('cpm7-'+key,JSON.stringify(h))}catch{}
@@ -1216,6 +1216,7 @@ async function verifiedScan(items,request,cache,active,progress,stage=()=>{}){
    const [row,error]=smaScore(h,q,now,freshUSD(btc)&&btc.usd_24h_change>=-100?btc.usd_24h_change:null);
    if(row){
      row.source=source;
+     if(smaNum(row.signal.btc_change))row.btc_at=btc.last_updated_at;
      if(source.includes(' / hist ')){row.verification='mixed';row.signal.decision='wait';row.signal.failed.push('Μικτές πηγές ιστορικού / τιμής');}
      else if(known){
        const kr=async()=>{const data=await request('https://api.kraken.com/0/public/Trades?pair='+(symbol==='BTC'?'XBT':symbol)+'USD&count=1','Kraken');const trade=Object.values(data.result).find(Array.isArray).at(-1);return {usd:+trade[0],last_updated_at:+trade[2]}};
@@ -1227,7 +1228,7 @@ async function verifiedScan(items,request,cache,active,progress,stage=()=>{}){
          const other=await safe(second,fn);
          if(!freshUSD(other)||Math.abs(other.last_updated_at-row.at)>120)continue;
          if(Math.abs(other.usd/row.price-1)>.015){row.verification='disagreement';diagnostics.add(symbol+' / '+source+' vs '+second+' απόκλιση τιμών >1,5%');break}
-         row.source+=' + '+second;row.verification='confirmed';row.at=Math.min(row.at,other.last_updated_at,freshUSD(btc)?btc.last_updated_at:row.at);break;
+         row.source+=' + '+second;row.verification='confirmed';row.at=Math.min(row.at,other.last_updated_at);break;
        }
        if(row.verification!=='confirmed'){
          if(row.signal.decision==='candidate'){row.signal.decision='wait';row.signal.failed.push('δεύτερη τιμή USD εντός 1,5% και 120″');}
@@ -1251,10 +1252,16 @@ let smaRows=[],smaSession=0,smaDiagnostics='';
 const smaPrevious=new Map();
 function smaExpired(x){
  const t=Date.now()/1000;
- return x.row&&(t-x.row.at>SMA_MAX_AGE||x.day!==smaEnd(t));
+ return x.row&&(!smaNum(x.row.at)||t-x.row.at< -30||t-x.row.at>SMA_MAX_AGE||x.day!==smaEnd(t));
 }
 function smaExpire(){
- if(!smaBusy&&smaRows.some(smaExpired))smaRender(smaRows,smaDiagnostics,false);
+ if(smaBusy)return;
+ const t=Date.now()/1000;
+ let changed=false;
+ for(const {row} of smaRows)if(row&&row.btc_at!==undefined&&!row.btc_expired&&(t-row.btc_at>300||t-row.btc_at< -30)){
+   row.btc_expired=true;changed=true;
+ }
+ if(changed||smaRows.some(smaExpired))smaRender(smaRows,smaDiagnostics,false);
 }
 // Opt-in refreshed scans and local notifications (foreground, unlocked session only).
 const SMA_AUTO_INTERVAL_MS=180000,SMA_FINISH_PAUSE_MS=30000;
@@ -1292,7 +1299,13 @@ async function smaEnableNotice(){
 async function smaMaybeNotify(candidates){
   if(!smaNoticeOn||!state.token||state.offline||document.hidden||!candidates.length)return;
   const day=smaEnd(Date.now()/1000);
-  const fresh=candidates.filter(({symbol,row})=>Date.now()/1000-row.at<=SMA_MAX_AGE&&smaNotified.get(symbol)!==day);
+  const session=smaSession;
+  const current=({symbol,row,day:scanDay})=>{
+    const t=Date.now()/1000;
+    return session===smaSession&&day===smaEnd(t)&&(scanDay===undefined||scanDay===day)&&
+      [row.at,row.btc_at??row.at].every(at=>smaNum(at)&&t-at>=-30&&t-at<=SMA_MAX_AGE)&&smaNotified.get(symbol)!==day;
+  };
+  const fresh=candidates.filter(current);
   if(!fresh.length)return;
   const symbols=fresh.map(x=>x.symbol).join(', ').slice(0,80);
   try{
@@ -1304,7 +1317,7 @@ async function smaMaybeNotify(candidates){
     }else{
       if(typeof Notification==='undefined'||Notification.permission!=='granted')return;
       const registration=await navigator.serviceWorker.getRegistration();
-      if(!registration||!smaNoticeOn||!state.token||state.offline||document.hidden)return;
+      if(!registration||!fresh.every(current)||!smaNoticeOn||!state.token||state.offline||document.hidden)return;
       await registration.showNotification('SMA25 · Εξέτασε αγορά',{body:symbols+' · Άνοιξε τον σαρωτή για τα κριτήρια και την αιτιολόγηση.',tag:'cpm-sma-opportunity',icon:'./assets/icon-192.png'});
       smaNoticeStatus('Στάλθηκε ειδοποίηση για νέα τεχνική ένδειξη.');
     }
@@ -1321,6 +1334,7 @@ function smaSetAuto(){
 function smaClear(){
   if(smaEl('diagnostics'))smaEl('diagnostics').textContent='';
   if(smaEl('push-code'))smaEl('push-code').value='';
+  smaBusy=false;smaNext=0;if(smaEl('scan'))smaEl('scan').disabled=false;
   smaPrevious.clear();guideLocalTargets.clear();guideMarket.clear();guideGlobal=null;smaDiagnostics='';smaSession++;smaRows=[];smaCache.clear();smaAuto=false;smaAutoKey="";smaNoticeOn=false;smaPendingNotice=null;smaNotified.clear();
   if(smaEl("auto"))smaEl("auto").checked=false;
   smaSetSummary("Αξιολόγηση: αναμονή σάρωσης.");smaNoticeStatus("Οι ειδοποιήσεις είναι απενεργοποιημένες.");
@@ -1413,7 +1427,7 @@ function smaRender(rows,reason,notify=true){
     const item=document.createElement('div');item.className='sma-row '+(r?'sma-level-'+r.level:'sma-missing');
     const head=document.createElement('div');head.className='sma-head';
     const name=document.createElement('strong');name.textContent=symbol+((r||old)?' · '+(r||old).source:'');
-    const status=document.createElement('span');status.textContent=r?(guides.get(symbol)?.grade+' · '+guides.get(symbol)?.score+'/100'):error;
+    const status=document.createElement('span'),grade=guides.get(symbol);status.textContent=r?(grade?grade.grade+' · '+grade.score+'/100':'Έληξε · χωρίς σήμα'):error;
     head.append(name,status);item.append(head);
     if(old){
       status.textContent='Προηγούμενη · χωρίς σήμα';
@@ -1434,14 +1448,14 @@ function smaRender(rows,reason,notify=true){
       const at=new Intl.DateTimeFormat('el-GR',{timeZone:'Europe/Athens',hour:'2-digit',minute:'2-digit',second:'2-digit',day:'2-digit',month:'2-digit'}).format(new Date(r.at*1000));
       detail.textContent='RSI '+r.rsi.toFixed(1)+' · Όγκος '+(r.volume===null?'—':r.volume.toFixed(2)+'×')+' · Επιστροφή 7ημ. '+(n?wins+'/'+n:'—')+' · '+at+' Ελλάδας';
       item.append(detail);
-      const why=document.createElement("small");why.className="sma-reason";why.textContent=guides.get(symbol)?.reason||smaSignalReason(r);item.append(why);
+      const why=document.createElement("small");why.className="sma-reason";why.textContent=grade?.reason||'Απαιτείται νέα τιμή.';item.append(why);
     }
     frag.append(item);
   }
   body.replaceChildren(frag);
   const candidates=rows.filter(x=>x.row?.signal.decision==='candidate'&&(guides.get(x.symbol)?.tier||0)>=4);
   const top=rows.find(x=>guides.get(x.symbol)?.tier>=2);
-  smaSetSummary(candidates.length?'Εξέτασε αγορά · '+candidates.map(x=>x.symbol).join(', ')+' · Έλεγξε διαθέσιμα και νέα.':top?'Προτεραιότητα παρακολούθησης · '+top.symbol+' · '+guides.get(top.symbol).grade:'Δεν υπάρχουν πρόσφατες ενδείξεις · οι προηγούμενοι δείκτες παραμένουν μόνο για αναφορά.');
+  smaSetSummary(candidates.length?'Εξέτασε αγορά · '+candidates.map(x=>x.symbol).join(', ')+' · Έλεγξε διαθέσιμα και νέα.':top?'Προτεραιότητα παρακολούθησης · '+top.symbol+' · '+guides.get(top.symbol).grade:valid?'Πρόσφατες τιμές · καμία πρόταση αγοράς. Δες την ένδειξη κάθε νομίσματος.':'Δεν υπάρχουν πρόσφατες ενδείξεις · οι προηγούμενοι δείκτες παραμένουν μόνο για αναφορά.');
   guideRefresh();
   if(notify)void smaMaybeNotify(candidates);
   smaEl('status').textContent='Έγκυρες '+valid+'/'+rows.length+' · USD · ισχύς 5 λεπτά · Με δεύτερη επιβεβαίωση '+rows.filter(x=>x.row?.source?.includes(' + ')).length;
@@ -1474,10 +1488,11 @@ async function smaScan(){
       return mpPublic(url,provider,active,headers)}
   };
   try{
-    const [rows,reason]=await verifiedScan(items,load,smaCache,active,i=>status.textContent='Ιστορικό '+i+'/'+items.length+'…',msg=>{if(active())status.textContent=msg});
+    const [rows,reason]=await verifiedScan(items,load,smaCache,active,i=>{if(active())status.textContent='Ιστορικό '+i+'/'+items.length+'…'},msg=>{if(active())status.textContent=msg});
     if(active())smaRender(rows.map(x=>({...x,id:coins.get(x.symbol)})),reason);
   }catch{if(active()){smaRender(smaRows.map(x=>({...x,error:'Αποτυχία λήψης'})),'Η λήψη απέτυχε.',false);status.textContent='Δεν ολοκληρώθηκε η σάρωση. Δοκίμασε ξανά.';}}
   finally{
+    if(session!==smaSession)return;
     smaNext=Math.max(smaNext,Date.now()+SMA_FINISH_PAUSE_MS);
     smaBusy=false;smaEl('scan').disabled=false;
     if(!active()&&session===smaSession){smaRender(smaRows.map(x=>({...x,error:'Διακοπή'})),'Διακοπή',false);status.textContent='Η σάρωση διακόπηκε. Πάτησε ξανά για νέα δεδομένα.';}

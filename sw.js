@@ -1,5 +1,5 @@
-const CACHE_NAME='cpm-pwa-shell-16.0.17';
-const ASSETS=['./','./index.html','./styles.css?v=16.0.17','./advisor_intelligence.js?v=16.0.17','./app.js?v=16.0.17','./manifest.webmanifest','./assets/icon-192.png','./assets/icon-512.png'];
+const CACHE_NAME='cpm-pwa-shell-16.0.18';
+const ASSETS=['./','./index.html','./styles.css?v=16.0.18','./advisor_intelligence.js?v=16.0.18','./app.js?v=16.0.18','./manifest.webmanifest','./assets/icon-192.png','./assets/icon-512.png'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(names=>Promise.all(names.filter(name=>name.startsWith('cpm-pwa-shell-')&&name!==CACHE_NAME).map(name=>caches.delete(name)))).then(()=>self.clients.claim()));});
 // Never cache GitHub API responses, tokens, portfolio data, or third-party assets.
