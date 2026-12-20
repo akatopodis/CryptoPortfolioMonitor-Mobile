@@ -464,3 +464,10 @@ body.vault-locked .app-shell,body.vault-curtain .app-shell{visibility:hidden!imp
 #desk .dcard{padding:12px}
 #desk .dpair{font-size:13px}
 }
+#desk #d-purchase-value{font-size:clamp(21px,4vw,30px);font-weight:750}
+#desk #d-purchase-details>.dline{margin-top:7px;flex-wrap:wrap}
+#desk #d-purchase-note{margin-top:9px}
+#desk .dpl{display:block;font-size:12px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+#desk .dpl.neg{color:#ff8799}#desk .dpl.pos{color:#63ebce}
+#desk.mask #d-purchase-details .dprivate{filter:blur(8px)}
+#desk.no-purchase + #legacy .finance-panel,#desk.no-purchase + #legacy #total-change,#desk.no-purchase + #legacy .mobile-finance{display:none!important}
