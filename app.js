@@ -69,7 +69,7 @@ async function getPrivateJson(token,url,withSha=false){
   try{
     const response=await fetch(url,{headers:{'Accept':'application/vnd.github+json','Authorization':'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28'},cache:'no-store',signal:controller.signal});
     if(response.status===401||response.status===403)throw Error('Το GitHub token δεν είναι έγκυρο ή δεν έχει Contents: Read-only.');
-    if(response.status===404){const e=new Error('Το cloud snapshot δεν έχει δημιουργηθεί ακόμη. Περίμενε τον επόμενο έλεγχο GitHub Actions.');e.code='not_found';throw e;}
+    if(response.status===404){const e=new Error(url===VERIFY_URL?'Το portfolio.json δεν είναι προσβάσιμο: έλεγξε repository, διαδρομή και δικαιώματα token (404).':'Ο ζητούμενος πόρος GitHub δεν είναι προσβάσιμος (404): έλεγξε διαδρομή και δικαιώματα.');e.code='not_found';throw e;}
     if(response.status===429)throw Error('Προσωρινό όριο GitHub API. Δοκίμασε σε λίγο.');
     if(!response.ok)throw Error('GitHub HTTP '+response.status);
     const result=await response.json();
@@ -144,13 +144,13 @@ function targetTransitions(rules,quotes,latches,now){
 // END SHARED TARGET POLICY
 async function readPrivatePortfolio(token){
   const {data,sha}=await getPrivateJson(token,VERIFY_URL,true);
-  const p=validatePrivatePortfolio(data);p.sha=sha;
+  const p=validatePrivatePortfolio(data);p.sha=sha;p.investmentSnapshot=data.investment_snapshot;
   try{p.targets=validateTargets(data.monitor_targets===undefined?[]:data.monitor_targets);p.targetError='';}
   catch(e){p.targets=[];p.targetError=e.message;}
   return p;
 }
 function adoptPrivateMeta(p){
-  state.portfolioSha=p.sha;state.targets=p.targets||[];state.targetError=p.targetError||'';
+  state.investmentResearch={snapshot:p.investmentSnapshot,holdings:p.coins};renderInvestmentResearch(p.investmentSnapshot,p.coins);state.portfolioSha=p.sha;state.targets=p.targets||[];state.targetError=p.targetError||'';
 }
 // BEGIN SHARED RETURN MATH
 function portfolioDayPct(coins){
@@ -926,7 +926,7 @@ document.querySelectorAll('[data-advisor-prompt]').forEach(btn=>btn.addEventList
 
 
 
-function logout(){smaClear();targetEl("banner").hidden=true;targetDraftSha=null;for(const k of ["price","drop","priority"])targetEl(k).value="";targetEl("list").replaceChildren();targetEl("coin").replaceChildren();targetEl("coin").dataset.key="";targetEl("status").textContent="";state.targets=[];state.targetLatches.clear();state.portfolioSha=null;draftSha=null;draftRevision=null;const targetNotice=document.getElementById("target-notice");if(targetNotice)targetNotice.textContent="";VaultAccess?.clear();mobileReset();mpOfflineClear();state.offline=false;document.getElementById('groq-key').value='';advisorClearConversation(false);historyKey=null;historySalt=null;document.getElementById('history-password').value='';document.getElementById('advisor-share').checked=false;draftRevision=null;state.portfolioRevision=null;for(const id of ['edit-symbol','edit-id','edit-amount','edit-cost'])document.getElementById(id).value='';sessionStorage.removeItem(SESSION_KEY);localStorage.removeItem(VAULT_KEY);state.token='';state.snapshot=null;state.cloudSnapshot=null;state.marketAt=0;state.lastMarketAttempt=0;state.marketRetryAt=0;state.marketError='';state.costBasis=null;dom.dashboard.hidden=true;dom['mobile-dock'].hidden=true;dom['login-screen'].hidden=false;dom.token.value='';dom['unlock-pass'].value='';dom['remember-pass'].value='';dom.remember.checked=false;dom['remember-pass-wrap'].hidden=true;dom['setup-section'].hidden=false;dom['unlock-section'].hidden=true;clearError();setStatus('','Αποσυνδεδεμένο');}
+function logout(){state.investmentResearch=null;renderInvestmentResearch(null,[]);smaClear();targetEl("banner").hidden=true;targetDraftSha=null;for(const k of ["price","drop","priority"])targetEl(k).value="";targetEl("list").replaceChildren();targetEl("coin").replaceChildren();targetEl("coin").dataset.key="";targetEl("status").textContent="";state.targets=[];state.targetLatches.clear();state.portfolioSha=null;draftSha=null;draftRevision=null;const targetNotice=document.getElementById("target-notice");if(targetNotice)targetNotice.textContent="";VaultAccess?.clear();mobileReset();mpOfflineClear();state.offline=false;document.getElementById('groq-key').value='';advisorClearConversation(false);historyKey=null;historySalt=null;document.getElementById('history-password').value='';document.getElementById('advisor-share').checked=false;draftRevision=null;state.portfolioRevision=null;for(const id of ['edit-symbol','edit-id','edit-amount','edit-cost'])document.getElementById(id).value='';sessionStorage.removeItem(SESSION_KEY);localStorage.removeItem(VAULT_KEY);state.token='';state.snapshot=null;state.cloudSnapshot=null;state.marketAt=0;state.lastMarketAttempt=0;state.marketRetryAt=0;state.marketError='';state.costBasis=null;dom.dashboard.hidden=true;dom['mobile-dock'].hidden=true;dom['login-screen'].hidden=false;dom.token.value='';dom['unlock-pass'].value='';dom['remember-pass'].value='';dom.remember.checked=false;dom['remember-pass-wrap'].hidden=true;dom['setup-section'].hidden=false;dom['unlock-section'].hidden=true;clearError();setStatus('','Αποσυνδεδεμένο');}
 dom.connect.addEventListener('click',()=>{const token=dom.token.value.trim();if(!token){showError('Συμπλήρωσε το GitHub token.');return;}const password=dom.remember.checked?dom['remember-pass'].value:'';if(dom.remember.checked&&password.length<8){showError('Ο κωδικός αποθήκευσης πρέπει να έχει τουλάχιστον 8 χαρακτήρες.');return;}beginSession(token,password);});
 dom.token.addEventListener('keydown',e=>{if(e.key==='Enter')dom.connect.click()});
 dom.remember.addEventListener('change',()=>dom['remember-pass-wrap'].hidden=!dom.remember.checked);
@@ -1120,8 +1120,8 @@ function guideEvaluate(symbol,row,target=null,quantity=null,cost=null,priority=f
  else if(mixed){grade='Μικτές πηγές · αναμονή';tier=1;timing='Απαιτείται ενιαίο ιστορικό και τιμή'}
  else if(disagreement){grade='Διαφωνία πηγών';tier=1;timing='Έλεγχος τιμής πριν από απόφαση'}
  else if(coverage<80||btc===null){grade='Ανεπαρκή στοιχεία';tier=1;timing='Λείπουν βασικά δεδομένα'}
- else if(confirmed&&s.decision==='candidate'&&score>=65){grade='Ισχυρή τεχνική ένδειξη';tier=5;timing='Εξέτασε αγορά μετά από έλεγχο κεφαλαίου και νέων'}
- else if(ready&&confirmed){grade='Εξέτασε μικρή αγορά';tier=4;timing='Σταθεροποίηση και επαρκής όγκος · έλεγξε κεφάλαιο και νέα'}
+ else if(confirmed&&s.decision==='candidate'&&score>=65){grade='Ισχυρή τεχνική ένδειξη';tier=5;timing='Τεχνική ένδειξη μόνο · απαιτείται θεμελιώδης έρευνα'}
+ else if(ready&&confirmed){grade='Τεχνική ένδειξη · έρευνα';tier=4;timing='Σταθεροποίηση και επαρκής όγκος · έλεγξε κεφάλαιο και νέα'}
  else if(ready){grade='Ενδιαφέρουσα τιμή · έλεγχος';tier=3;timing='Απαιτείται δεύτερη ανεξάρτητη τιμή'}
  else if(reached||near||(attractive&&score>=40)){grade='Παρακολούθηση · αναμονή';tier=3;timing='Περίμενε βελτίωση όγκου ή τάσης'}
  else if(quantity!==null&&quantity>0){grade='Διατήρηση / αναμονή';tier=2;timing='Δεν υπάρχει επαρκής ένδειξη νέας εισόδου'}
@@ -1134,7 +1134,7 @@ function guideEvaluate(symbol,row,target=null,quantity=null,cost=null,priority=f
  reasons.push((row.source||'').includes(' / hist ')?'ιστορικό άλλης πηγής · χωρίς σύγκριση όγκου':confirmed?'δύο πηγές':'μία πηγή · επαλήθευση πριν από αγορά');
  reasons.push(disagreement?'ασυμφωνία ανεξάρτητων τιμών':timing);if(weak_volume)reasons.push('χαμηλός ή άγνωστος όγκος');
  if(risk)reasons.push('δυσμενής τάση/υπερθέρμανση');else if(!stabilizing)reasons.push('δεν επιβεβαιώνεται σταθεροποίηση');
- return {grade,tier,rank:score+(reached?8:near?4:0)+(priority?3:0),score,coverage,reason:reasons.join(' · '),features:f,confirmed,target,price,price_view,timing,components};
+ return {grade,tier,rank:score+(reached?8:near?4:0),score,coverage,reason:reasons.join(' · '),features:f,confirmed,target,price,price_view,timing,components};
 }
 
 function smaScore(history,quote,now,btcChange=null){
@@ -1350,7 +1350,7 @@ const GUIDE_RESEARCH={"TAO": "AI subnets: ζήτηση υπηρεσιών, πο�
 function guidePersonal(symbol,row){
  const c=state.snapshot?.coins?.find(c=>c.symbol===symbol);
  const t=guideLocalTargets.get(symbol)??guidePos(state.targets?.find(x=>x.symbol===symbol)?.price_below)??GUIDE_DEFAULT[symbol];
- return guideEvaluate(symbol,row,t,c?.amount,state.costBasis?.cost_usd?.[symbol],['TAO','SOL','RENDER'].includes(symbol));
+ return guideEvaluate(symbol,row,t,c?.amount,state.costBasis?.cost_usd?.[symbol],false);
 }
 function guideText(symbol,g){
  if(!g)return 'Απαιτείται νέα σάρωση.';
@@ -2212,3 +2212,18 @@ function attachMobile(){
 if(typeof window!=='undefined'&&typeof window.matchMedia==='function'&&document.getElementById('desk')){
  attachMobile();
 }
+
+function renderInvestmentResearch(snapshot, holdings){
+ const host=document.getElementById('investment-research-sync');if(!host)return;
+ host.replaceChildren();const add=(tag,t)=>{const e=document.createElement(tag);e.textContent=t;host.append(e);};
+ const age=Date.now()-Date.parse(snapshot?.collected_at);if(!Number.isFinite(age)||age< -120000||age>900000||!Array.isArray(snapshot?.rows)){add('p','Επενδυτική έρευνα: παλιά ή μη διαθέσιμη. Αναμονή.');return;}
+ add('p','Συγχρονισμένη έρευνα Desktop · '+new Date(snapshot.collected_at).toLocaleString('el-GR'));
+ for(const r of snapshot.rows){const h=holdings.find(x=>x.symbol===r.symbol);if(!Number.isFinite(r.quantity)||Math.abs((h?.amount??0)-r.quantity)>1e-10|| (h&&r.coingecko_id&&h.id!==canonicalId(r.symbol,r.coingecko_id))){add('p',r.symbol+' · αλλαγή ποσότητας — απαιτείται νέα έρευνα');continue;}
+ const t=r.tokenomics||{};const priceAge=Date.now()-Date.parse(r.price_timestamp);const secondaryAge=Date.now()-Date.parse(r.coinpaprika_timestamp);const valid=r.crosschecked===true&&secondaryAge>=-30000&&secondaryAge<=300000&&Number.isFinite(r.price_usd)&&r.price_usd>0&&priceAge>=-30000&&priceAge<=300000;
+ add('p',String(r.symbol)+' · '+(valid?'$'+r.price_usd+' · έρευνα, όχι εντολή αγοράς':'Αναμονή · μη επιβεβαιωμένη τιμή')+' · '+(Number.isFinite(r.weight_pct)?r.weight_pct.toFixed(2)+'%':'άγνωστο βάρος'));
+ const unlocks=t.unlocks||{};for(const k of ['7d','30d','90d']){const u=unlocks[k];if(u&&Number.isFinite(u.pct_circulating))add('small',k+' · καταγεγραμμένα unlocks '+u.pct_circulating.toFixed(2)+'% (όχι εγγύηση πληρότητας)');} const news=r.fundamentals?.news?.items;if(Array.isArray(news))for(const item of news.slice(0,2))add('small',String(item.title||'')+' · '+String(item.published_at||'')+' ');
+ }
+}
+
+// Expire displayed research even if refresh fails or the tab stays open.
+if(typeof window!=='undefined')setInterval(()=>{if(state.token&&state.investmentResearch){const {snapshot,holdings}=state.investmentResearch;renderInvestmentResearch(snapshot,holdings);}},30000);
