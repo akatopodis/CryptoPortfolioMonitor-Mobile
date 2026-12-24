@@ -1095,7 +1095,8 @@ function guideFeatures(prices,p,q){
  const a=series(12),b=series(26);let macd=null;
  if(b.length>=10){const values=b.map((y,i)=>a[a.length-b.length+i]-y);let sig=smaMean(values.slice(0,9));for(const x of values.slice(9))sig+=.2*(x-sig);macd=(values.at(-1)-sig)/p*100}
  const win=prices.slice(-30),daily=win.slice(1).map((x,i)=>(x/win[i]-1)*100);
- return {sma50:moving(50),sma200:moving(200),change7:change(7),change30:change(30),change90:change(90),change24:guideNum(q.usd_24h_change),macd_hist:macd,low30:Math.min(...win),high30:Math.max(...win),volatility:daily.length>=20?Math.sqrt(smaMean(daily.map(x=>(x-smaMean(daily))**2))):null,market_cap:guidePos(q.usd_market_cap)};
+ const es=series(21),e=es.at(-1)??null;let cross=null;if(prices.length>=26){const before=es.at(-2)-smaMean(prices.slice(-26,-1)),after=e-moving(25);cross=before<=0&&after>0?"up":before>=0&&after<0?"down":"none";}
+ return {ema21:e,ema21_dev:e?100*(p/e-1):null,ema21_cross:cross,sma50:moving(50),sma200:moving(200),change7:change(7),change30:change(30),change90:change(90),change24:guideNum(q.usd_24h_change),macd_hist:macd,low30:Math.min(...win),high30:Math.max(...win),volatility:daily.length>=20?Math.sqrt(smaMean(daily.map(x=>(x-smaMean(daily))**2))):null,market_cap:guidePos(q.usd_market_cap)};
 }
 function guideEvaluate(symbol,row,target=null,quantity=null,cost=null,priority=false,now=Date.now()/1000){
  if(!row||!smaNum(row.at)||now-row.at>300||now-row.at< -30)return null;
@@ -2221,7 +2222,7 @@ function renderInvestmentResearch(snapshot, holdings){
  for(const r of snapshot.rows){const h=holdings.find(x=>x.symbol===r.symbol);if(!Number.isFinite(r.quantity)||Math.abs((h?.amount??0)-r.quantity)>1e-10|| (h&&r.coingecko_id&&h.id!==canonicalId(r.symbol,r.coingecko_id))){add('p',r.symbol+' · αλλαγή ποσότητας — απαιτείται νέα έρευνα');continue;}
  const t=r.tokenomics||{};const priceAge=Date.now()-Date.parse(r.price_timestamp);const secondaryAge=Date.now()-Date.parse(r.coinpaprika_timestamp);const valid=r.crosschecked===true&&secondaryAge>=-30000&&secondaryAge<=300000&&Number.isFinite(r.price_usd)&&r.price_usd>0&&priceAge>=-30000&&priceAge<=300000;
  add('p',String(r.symbol)+' · '+(valid?'$'+r.price_usd+' · έρευνα, όχι εντολή αγοράς':'Αναμονή · μη επιβεβαιωμένη τιμή')+' · '+(Number.isFinite(r.weight_pct)?r.weight_pct.toFixed(2)+'%':'άγνωστο βάρος'));
- const unlocks=t.unlocks||{};for(const k of ['7d','30d','90d']){const u=unlocks[k];if(u&&Number.isFinite(u.pct_circulating))add('small',k+' · καταγεγραμμένα unlocks '+u.pct_circulating.toFixed(2)+'% (όχι εγγύηση πληρότητας)');} const news=r.fundamentals?.news?.items;if(Array.isArray(news))for(const item of news.slice(0,2))add('small',String(item.title||'')+' · '+String(item.published_at||'')+' ');
+ const unlocks=t.unlocks||{};for(const k of ['7d','30d','90d']){const u=unlocks[k];if(u&&Number.isFinite(u.pct_circulating)&&u.pct_circulating>0)add('small',k+' · καταγεγραμμένα unlocks '+u.pct_circulating.toFixed(2)+'% (όχι εγγύηση πληρότητας)');} const news=r.fundamentals?.news?.items;if(Array.isArray(news))for(const item of news.slice(0,2))add('small',String(item.title||'')+' · '+String(item.published_at||'')+' ');
  }
 }
 
